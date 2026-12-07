@@ -18,8 +18,10 @@ enum Goto {
     Suffix,
     /// `--line N file` (JetBrains IDEs, Kate).
     LineFlag,
-    /// `+N file` (gedit).
+    /// `+N file` (gedit, Emacs).
     Plus,
+    /// `-nN file` (Notepad++).
+    DashN,
 }
 
 struct Known {
@@ -59,7 +61,34 @@ const KNOWN: &[Known] = &[
         bins: &["cursor"],
         goto: Goto::Flag,
         with_folder: true,
-        windows: &["Programs/cursor/Cursor.exe"],
+        windows: &["Programs/cursor/Cursor.exe", "Programs/Cursor/Cursor.exe"],
+    },
+    Known {
+        id: "windsurf",
+        name: "Windsurf",
+        bins: &["windsurf"],
+        goto: Goto::Flag,
+        with_folder: true,
+        windows: &["Programs/Windsurf/Windsurf.exe", "Windsurf/Windsurf.exe"],
+    },
+    Known {
+        id: "trae",
+        name: "Trae",
+        bins: &["trae"],
+        goto: Goto::Flag,
+        with_folder: true,
+        windows: &["Programs/Trae/Trae.exe", "Programs/Trae CN/Trae.exe"],
+    },
+    Known {
+        id: "vscode-insiders",
+        name: "VS Code Insiders",
+        bins: &["code-insiders"],
+        goto: Goto::Flag,
+        with_folder: true,
+        windows: &[
+            "Programs/Microsoft VS Code Insiders/Code - Insiders.exe",
+            "Microsoft VS Code Insiders/Code - Insiders.exe",
+        ],
     },
     // Google's agent-first IDE (0.8.0). Built on VS Code, so it takes `--goto file:line` like
     // the rest of that family. Its command is called different things depending on how it was
@@ -105,7 +134,12 @@ const KNOWN: &[Known] = &[
         ],
         goto: Goto::LineFlag,
         with_folder: false,
-        windows: &[],
+        windows: &[
+            "JetBrains/Toolbox/scripts/idea.cmd",
+            "JetBrains/Toolbox/apps/*/idea64.exe",
+            "JetBrains/*/bin/idea64.exe",
+            "Programs/IntelliJ IDEA/bin/idea64.exe",
+        ],
     },
     Known {
         id: "pycharm",
@@ -118,7 +152,12 @@ const KNOWN: &[Known] = &[
         ],
         goto: Goto::LineFlag,
         with_folder: false,
-        windows: &[],
+        windows: &[
+            "JetBrains/Toolbox/scripts/pycharm.cmd",
+            "JetBrains/Toolbox/apps/*/pycharm64.exe",
+            "JetBrains/*/bin/pycharm64.exe",
+            "Programs/PyCharm/bin/pycharm64.exe",
+        ],
     },
     Known {
         id: "webstorm",
@@ -126,7 +165,12 @@ const KNOWN: &[Known] = &[
         bins: &["webstorm", "webstorm.sh"],
         goto: Goto::LineFlag,
         with_folder: false,
-        windows: &[],
+        windows: &[
+            "JetBrains/Toolbox/scripts/webstorm.cmd",
+            "JetBrains/Toolbox/apps/*/webstorm64.exe",
+            "JetBrains/*/bin/webstorm64.exe",
+            "Programs/WebStorm/bin/webstorm64.exe",
+        ],
     },
     Known {
         id: "rustrover",
@@ -134,7 +178,107 @@ const KNOWN: &[Known] = &[
         bins: &["rustrover", "rustrover.sh"],
         goto: Goto::LineFlag,
         with_folder: false,
-        windows: &[],
+        windows: &[
+            "JetBrains/Toolbox/scripts/rustrover.cmd",
+            "JetBrains/Toolbox/apps/*/rustrover64.exe",
+            "JetBrains/*/bin/rustrover64.exe",
+            "Programs/RustRover/bin/rustrover64.exe",
+        ],
+    },
+    Known {
+        id: "clion",
+        name: "CLion",
+        bins: &["clion", "clion.sh"],
+        goto: Goto::LineFlag,
+        with_folder: false,
+        windows: &[
+            "JetBrains/Toolbox/scripts/clion.cmd",
+            "JetBrains/Toolbox/apps/*/clion64.exe",
+            "JetBrains/*/bin/clion64.exe",
+        ],
+    },
+    Known {
+        id: "goland",
+        name: "GoLand",
+        bins: &["goland", "goland.sh"],
+        goto: Goto::LineFlag,
+        with_folder: false,
+        windows: &[
+            "JetBrains/Toolbox/scripts/goland.cmd",
+            "JetBrains/Toolbox/apps/*/goland64.exe",
+            "JetBrains/*/bin/goland64.exe",
+        ],
+    },
+    Known {
+        id: "phpstorm",
+        name: "PhpStorm",
+        bins: &["phpstorm", "phpstorm.sh"],
+        goto: Goto::LineFlag,
+        with_folder: false,
+        windows: &[
+            "JetBrains/Toolbox/scripts/phpstorm.cmd",
+            "JetBrains/Toolbox/apps/*/phpstorm64.exe",
+            "JetBrains/*/bin/phpstorm64.exe",
+        ],
+    },
+    Known {
+        id: "rubymine",
+        name: "RubyMine",
+        bins: &["rubymine", "rubymine.sh"],
+        goto: Goto::LineFlag,
+        with_folder: false,
+        windows: &[
+            "JetBrains/Toolbox/scripts/rubymine.cmd",
+            "JetBrains/Toolbox/apps/*/rubymine64.exe",
+            "JetBrains/*/bin/rubymine64.exe",
+        ],
+    },
+    Known {
+        id: "rider",
+        name: "Rider",
+        bins: &["rider", "rider.sh"],
+        goto: Goto::LineFlag,
+        with_folder: false,
+        windows: &[
+            "JetBrains/Toolbox/scripts/rider.cmd",
+            "JetBrains/Toolbox/apps/*/rider64.exe",
+            "JetBrains/*/bin/rider64.exe",
+        ],
+    },
+    Known {
+        id: "android-studio",
+        name: "Android Studio",
+        bins: &["studio", "studio.sh", "android-studio"],
+        goto: Goto::LineFlag,
+        with_folder: false,
+        windows: &[
+            "Android/Android Studio/bin/studio64.exe",
+            "Programs/Android Studio/bin/studio64.exe",
+        ],
+    },
+    Known {
+        id: "notepadpp",
+        name: "Notepad++",
+        bins: &["notepad++"],
+        goto: Goto::DashN,
+        with_folder: false,
+        windows: &["Notepad++/notepad++.exe"],
+    },
+    Known {
+        id: "emacs",
+        name: "Emacs",
+        bins: &["emacs"],
+        goto: Goto::Plus,
+        with_folder: false,
+        windows: &["Emacs/*/bin/runemacs.exe"],
+    },
+    Known {
+        id: "geany",
+        name: "Geany",
+        bins: &["geany"],
+        goto: Goto::LineFlag,
+        with_folder: false,
+        windows: &["Geany/bin/geany.exe"],
     },
     Known {
         id: "kate",
@@ -164,12 +308,43 @@ pub struct EditorInfo {
     pub path: String,
 }
 
-fn windows_candidates(rel: &[&str]) -> Vec<PathBuf> {
-    ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"]
-        .iter()
-        .filter_map(std::env::var_os)
-        .flat_map(|base| rel.iter().map(move |r| PathBuf::from(&base).join(r)))
+/// Expands one `*` segment by reading that folder, so "JetBrains/*/bin/idea64.exe" finds an
+/// install whose folder carries the version. Only one `*` per pattern, and only one level deep:
+/// anything more would mean walking Program Files.
+fn expand_star(path: PathBuf) -> Vec<PathBuf> {
+    let text = path.to_string_lossy().replace('\\', "/");
+    let Some((before, after)) = text.split_once('*') else {
+        return vec![path];
+    };
+    let parent = PathBuf::from(before.trim_end_matches('/'));
+    let rest = after.trim_start_matches('/');
+    let Ok(entries) = std::fs::read_dir(&parent) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.path().join(rest))
         .collect()
+}
+
+fn windows_candidates(rel: &[&str]) -> Vec<PathBuf> {
+    [
+        "LOCALAPPDATA",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "APPDATA",
+        "USERPROFILE",
+    ]
+    .iter()
+    .filter_map(std::env::var_os)
+    .flat_map(|base| {
+        rel.iter()
+            .map(move |r| PathBuf::from(&base).join(r))
+            .collect::<Vec<_>>()
+    })
+    .flat_map(expand_star)
+    .collect()
 }
 
 fn find(k: &Known) -> Option<PathBuf> {
@@ -237,6 +412,7 @@ fn args_for(
         (Some(Goto::Suffix), Some(l)) => args.push(format!("{f}:{l}")),
         (Some(Goto::LineFlag), Some(l)) => args.extend(["--line".into(), l.to_string(), f]),
         (Some(Goto::Plus), Some(l)) => args.extend([format!("+{l}"), f]),
+        (Some(Goto::DashN), Some(l)) => args.extend([format!("-n{l}"), f]),
         _ => args.push(f),
     }
     args
@@ -404,6 +580,59 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), count, "two editors share an id");
         assert!(KNOWN.iter().all(|k| !k.bins.is_empty()));
+    }
+
+    #[test]
+    fn notepad_plus_plus_takes_the_line_as_a_dash_n_flag() {
+        let root = Path::new("/r");
+        let f = Path::new("/r/notes.txt");
+        assert_eq!(
+            args_for(Some(Goto::DashN), false, root, Some((f, Some(7)))),
+            ["-n7", "/r/notes.txt"]
+        );
+    }
+
+    #[test]
+    fn a_star_in_a_windows_path_expands_to_the_folders_that_are_there() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("IntelliJ IDEA 2026.1/bin")).unwrap();
+        std::fs::create_dir_all(dir.path().join("PyCharm 2026.1/bin")).unwrap();
+        std::fs::write(dir.path().join("not-a-folder.txt"), "x").unwrap();
+
+        let found = expand_star(dir.path().join("*/bin/idea64.exe"));
+        let names: Vec<String> = found
+            .iter()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .collect();
+
+        assert_eq!(found.len(), 2, "{names:?}");
+        assert!(
+            names
+                .iter()
+                .any(|n| n.contains("IntelliJ IDEA 2026.1/bin/idea64.exe")),
+            "{names:?}"
+        );
+        // A file where a folder was expected is not a candidate.
+        assert!(
+            !names.iter().any(|n| n.contains("not-a-folder")),
+            "{names:?}"
+        );
+    }
+
+    #[test]
+    fn a_path_without_a_star_is_left_exactly_as_it_was() {
+        let plain = PathBuf::from("C:/Program Files/Notepad++/notepad++.exe");
+        assert_eq!(expand_star(plain.clone()), vec![plain]);
+    }
+
+    /// Not a test of anything: run it to see what GitPilot finds on the machine you are on.
+    /// `cargo test --lib editors::tests::what_this_machine_has -- --ignored --nocapture`
+    #[test]
+    #[ignore = "prints what is installed here; nothing to assert"]
+    fn what_this_machine_has() {
+        for e in detect("") {
+            println!("{:<18} {:<24} {}", e.id, e.name, e.path);
+        }
     }
 
     #[test]
