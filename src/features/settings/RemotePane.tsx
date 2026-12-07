@@ -62,7 +62,8 @@ function PairDialog({
 }) {
   const { notify } = useStore();
   const [name, setName] = useState("");
-  const [allow, setAllow] = useState<RemoteAllow>({ commit: false, pull: false, push: false });
+  // A new device starts able to look but not to touch, matching the backend's defaults.
+  const [allow, setAllow] = useState<RemoteAllow>(FRESH_ALLOW);
   const [pairing, setPairing] = useState<Pairing | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
@@ -71,7 +72,7 @@ function PairDialog({
   useEffect(() => {
     if (!open) {
       setName("");
-      setAllow({ commit: false, pull: false, push: false });
+      setAllow(FRESH_ALLOW);
       setPairing(null);
       setError(null);
       setSeen(false);
@@ -160,7 +161,7 @@ function PairDialog({
                 <Checkbox
                   key={perm.need}
                   className="text-sm"
-                  checked={perm.need === "commit" ? allow.commit : perm.need === "pull" ? allow.pull : allow.push}
+                  checked={allowedFor(allow, perm.need)}
                   onChange={(v) => setAllow((a) => ({ ...a, [perm.need]: v }))}
                   label={<span title={perm.hint}>{perm.label}</span>}
                 />
@@ -216,11 +217,29 @@ function PairDialog({
 }
 
 /** The commands a device has to be allowed, in the order they appear on the row. */
+/**
+ * One switch per kind of command, in the order the backend lists them: what a device reads
+ * before what it writes. Remote control is for when you are not at the desk, so a device you
+ * trust can be allowed everything and never asked again, and a device you lent someone can be
+ * cut back to the repository list.
+ */
+/** What a device starts with: able to look, not to touch. The backend defaults to the same. */
+const FRESH_ALLOW: RemoteAllow = { read: true, diff: true, stage: true, fetch: true, commit: false, pull: false, push: false };
+
 const PERMISSIONS: { need: Need; label: string; hint: string }[] = [
+  { need: "read", label: "See repositories", hint: "List the repositories and open one, with its branch and what has changed" },
+  { need: "diff", label: "See changes", hint: "Look at one file's changes. Files that look like keys or .env are never sent" },
+  { need: "stage", label: "Stage", hint: "Stage and unstage files" },
+  { need: "fetch", label: "Fetch", hint: "Fetch from a remote, which changes nothing in your files" },
   { need: "commit", label: "Commit", hint: "Commit what has been staged" },
   { need: "pull", label: "Pull", hint: "Pull, which changes the files on this computer" },
   { need: "push", label: "Push", hint: "Push to a remote, where other people can see it" },
 ];
+
+/** The three that put a question on this computer when they are off; the rest just refuse. */
+const ASKS: Need[] = ["commit", "pull", "push"];
+
+const allowedFor = (allow: RemoteDevice["allow"], need: Need): boolean => allow[need] ?? false;
 
 function DeviceRow({
   device,
@@ -231,8 +250,6 @@ function DeviceRow({
   onRemove: (d: RemoteDevice) => void;
   onAllow: (d: RemoteDevice, need: Need, allowed: boolean) => void;
 }) {
-  const allowed = (need: Need) =>
-    need === "commit" ? device.allow.commit : need === "pull" ? device.allow.pull : need === "push" ? device.allow.push : true;
 
   return (
     <div className="flex flex-col gap-2 rounded border border-border px-3 py-2">
@@ -248,18 +265,35 @@ function DeviceRow({
           <Trash2 size={14} /> Remove
         </Button>
       </div>
-      <div className="flex flex-wrap items-center gap-4 border-t border-border pt-2 pl-7">
-        <span className="text-sm text-faint">Allowed without asking:</span>
-        {PERMISSIONS.map((p) => (
-          <Checkbox
-            key={p.need}
-            className="text-sm"
-            checked={allowed(p.need)}
-            onChange={(v) => onAllow(device, p.need, v)}
-            label={<span title={p.hint}>{p.label}</span>}
-          />
-        ))}
-      </div>
+      <fieldset className="border-t border-border pt-2 pl-7">
+        <legend className="sr-only">What {device.name} may do</legend>
+        <p className="mb-1.5 text-sm text-faint">
+          What this device may do. Unticking one of the last three means GitPilot asks you here instead; unticking any of
+          the others refuses it outright.
+        </p>
+        <div className="grid gap-x-4 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
+          {PERMISSIONS.map((p) => (
+            <Checkbox
+              key={p.need}
+              className="text-sm"
+              checked={allowedFor(device.allow, p.need)}
+              onChange={(v) => onAllow(device, p.need, v)}
+              label={
+                <span title={ASKS.includes(p.need) && !allowedFor(device.allow, p.need) ? `${p.hint}. Off, so GitPilot asks you here first` : p.hint}>
+                  {p.label}
+                  {/* Hidden from the name on purpose: the checkbox is still "Push", and the
+                      sentence above the grid says what unticking one of these three means. */}
+                  {ASKS.includes(p.need) && !allowedFor(device.allow, p.need) && (
+                    <span aria-hidden className="ml-1 text-faint">
+                      (asks)
+                    </span>
+                  )}
+                </span>
+              }
+            />
+          ))}
+        </div>
+      </fieldset>
     </div>
   );
 }

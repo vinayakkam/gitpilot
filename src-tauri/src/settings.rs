@@ -207,26 +207,53 @@ pub struct RemoteDevice {
     pub allow: RemoteAllow,
 }
 
-/// What a paired device has been allowed to do, per kind of command.
+/// What a paired device has been allowed to do, one switch per kind of command.
 ///
-/// Reading is always allowed: a device that is paired can see the repositories, their status and a
-/// file's changes, because that is the whole point of pairing it. Anything that writes -- to the
-/// working tree, to history, or to a remote -- starts as "ask me", and the first time it is used
-/// the computer shows what is being asked for and who is asking. "Always allow" ticks it here, and
-/// Settings can untick it again at any time.
+/// Remote control exists for when you are not at the desk, so every kind of command is a switch
+/// you can turn on or off for that device alone, in Settings -> Remote control. A phone you trust
+/// can be allowed to push without ever asking again; a phone you lent someone can be cut back to
+/// looking at the repository list and nothing else.
 ///
-/// Defaults are all false, which is also what an older settings file deserialises to: a phone
-/// paired before 0.8.0 has to be allowed afresh, deliberately.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, TS)]
+/// The four that cannot lose work -- reading, looking at a diff, staging and fetching -- start on,
+/// because a device that can do none of them is not paired in any useful sense, and because an
+/// older settings file has to keep working: those fields are missing there and default to on. The
+/// three that change history, the working tree or a remote start off, and the first time one is
+/// used the computer shows who is asking and for what. "Always allow" ticks it here.
+///
+/// Turning one of the safe four off is a deliberate act, so it is refused on the spot rather than
+/// put to the person at the computer: they already answered.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]
 pub struct RemoteAllow {
+    /// See the repositories, their branch and what has changed.
+    pub read: bool,
+    /// Look at one file's changes.
+    pub diff: bool,
+    /// Stage and unstage files.
+    pub stage: bool,
+    /// Fetch from a remote, which changes nothing in the working tree.
+    pub fetch: bool,
     /// Commit what has been staged.
     pub commit: bool,
     /// Pull, which changes the working tree.
     pub pull: bool,
     /// Push to a remote, where other people can see it. Never a force push, allowed or not.
     pub push: bool,
+}
+
+impl Default for RemoteAllow {
+    fn default() -> Self {
+        Self {
+            read: true,
+            diff: true,
+            stage: true,
+            fetch: true,
+            commit: false,
+            pull: false,
+            push: false,
+        }
+    }
 }
 
 /// One computer *this* one can drive (0.8.0). The opposite end of the same kind of pairing.

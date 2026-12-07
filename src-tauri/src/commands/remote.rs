@@ -116,16 +116,7 @@ pub async fn remote_device_allow(
 ) -> AppResult<RemoteStatus> {
     state.update_settings(|s| {
         if let Some(d) = s.remote.devices.iter_mut().find(|d| d.id == device) {
-            if allowed {
-                need.grant(&mut d.allow);
-            } else {
-                match need {
-                    crate::remote::approval::Need::Nothing => {}
-                    crate::remote::approval::Need::Commit => d.allow.commit = false,
-                    crate::remote::approval::Need::Pull => d.allow.pull = false,
-                    crate::remote::approval::Need::Push => d.allow.push = false,
-                }
-            }
+            need.set(&mut d.allow, allowed);
         }
     })?;
     Ok(service::status(&state).await)

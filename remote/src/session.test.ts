@@ -99,6 +99,7 @@ describe("Relay.run", () => {
 
     const running = client.run({ cmd: "list" });
     const caught = running.catch((e: Error) => e.message);
+    await untilPosted(relay.posted, 1);
     await advance(50_000);
 
     expect(await caught).toContain("didn't answer");
@@ -114,6 +115,7 @@ describe("Relay.run", () => {
     relay.answerWith(JSON.stringify(envelope));
 
     const running = client.run({ cmd: "list" });
+    await untilPosted(relay.posted, 1);
     await advance(2_000);
 
     expect((await running).message).toBe("1 repository");

@@ -299,7 +299,12 @@ async fn run_allowed(state: &AppState, record: &RemoteDevice, cmd: Command) -> d
         return reply;
     }
 
-    if let Verdict::Refused(why) = approval::check(state, record, cmd.need(), repo.clone()).await {
+    // `Unpair` needs no switch: a device may always let itself go.
+    let needed = match cmd.need() {
+        Some(need) => approval::check(state, record, need, repo.clone()).await,
+        None => Verdict::Allowed,
+    };
+    if let Verdict::Refused(why) = needed {
         let reply = dispatch::Reply::refused(why);
         note(
             state,
