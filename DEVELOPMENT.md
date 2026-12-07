@@ -4,10 +4,10 @@
 
 - **Phase:** 6 — reliability and refinement (implemented on Linux and Windows; Windows verified by the user)
 - **Overall:** core Git workflow, branches, remotes, sync, AI provider integration, Claude Code integration and settings are implemented and verified on Linux against real repositories. Linux packages (deb, AppImage) build and launch.
-- **Current working area:** 0.7.2 — fixes found by using 0.7.1 on a phone (session 15), on branch `fix/0.7.2-remote`
-- **Most recently completed:** v0.7.2 (session 15) — the phone app's endless refresh loop (a new Relay was built every time the computer's name was recorded, resetting and refetching for ever), taps dropped during a background refresh, and Forget on the phone now unpairing it on the computer too. Before that: v0.7.1 (session 15) — pairing that survives a restart (channel derived from the key), several computers in one phone app, a green dot for whether GitPilot is running, and a roomier, self-refreshing phone UI. Before that: v0.7.0 (session 15) — remote control from a paired phone: sealed envelopes over a relay the user owns, QR pairing with no account or token, nine allowed commands onto the app's own functions, Settings → Remote control, and an installable phone app at olittechnologies.co.in/remote/. **Paired and driven from a real phone by the user.** Before that: v0.6.1 (session 14) — fun mode rebuilt: animated, themed scenes that wait for the real result and play a failure (rope snaps, car rolls back and the pusher falls, dog trips, stamp smudges FAILED); heavy push car; thrown ball with a dog that runs. Before that: v0.6.0 (session 13, released) — pull request line comments, suggested changes, replies, ready for review, reviewers, labels, re-run failed checks; background fetch password notice and desktop notifications; small UI overhaul; fun mode. Before that: v0.5.1 (session 12, not released) — auto-fetch every minute by default (15 s and 30 s options), pull request check/review notices, line comments on the PR diff, all PR comments (paged), File or folder in advanced search, one Recover list with backups, focus back after dialogs, keyboard tests. Before that: v0.5.0 (session 11, merged to main as PR #5) — Arch in-app updates through pacman, pull request review + merge, issues, GitHub sign-in for HTTPS git, Recover (reflog), history content search, auto-fetch, editors/terminal/merge tool, beginner tips, large-repo speed, accessibility pass. Before that: v0.4.5 (session 10) — multiple windows, worktrees, submodules, Git LFS, commit signing + Verified, OpenCode in the Assistant; checks gate the installer builds. Before that: v0.4.2 (session 9, released as `v0.4.2`) — GitHub sign-in, clone from your repository list, pull requests (list with checks, create, check out), AI explain, AI pull request descriptions, AI conflict help. Before that: v0.4.0 — Batches A–C: everyday Git (amend, undo, tags, stash selected files, discard hunks/lines, auto-refresh), understanding code (blame, commit graph, compare any refs, image previews), conflicts and history (conflict resolver, edit commits, reset with backups) (session 8). Before that: v0.3.1 — readable update notes, Add to .gitignore (session 7)
+- **Current working area:** 0.8.0 — remote control hardened and tested, control between computers, Files, the per-file timeline and Graph (session 16), on branch `release/0.8.0`
+- **Most recently completed:** v0.8.0 (session 16) — remote control that asks before it changes anything (per-command permissions, a 30 s wait, rate limits, an activity log, a written threat model), remote control between two computers, a file explorer with Open in editor, every file's evolution across commits, a zoomable commit graph, and Antigravity detection. Before that: v0.7.3 (session 15d) — a faster repository list and a redesigned phone app. Before that: v0.7.2 (session 15) — the phone app's endless refresh loop (a new Relay was built every time the computer's name was recorded, resetting and refetching for ever), taps dropped during a background refresh, and Forget on the phone now unpairing it on the computer too. Before that: v0.7.1 (session 15) — pairing that survives a restart (channel derived from the key), several computers in one phone app, a green dot for whether GitPilot is running, and a roomier, self-refreshing phone UI. Before that: v0.7.0 (session 15) — remote control from a paired phone: sealed envelopes over a relay the user owns, QR pairing with no account or token, nine allowed commands onto the app's own functions, Settings → Remote control, and an installable phone app at olittechnologies.co.in/remote/. **Paired and driven from a real phone by the user.** Before that: v0.6.1 (session 14) — fun mode rebuilt: animated, themed scenes that wait for the real result and play a failure (rope snaps, car rolls back and the pusher falls, dog trips, stamp smudges FAILED); heavy push car; thrown ball with a dog that runs. Before that: v0.6.0 (session 13, released) — pull request line comments, suggested changes, replies, ready for review, reviewers, labels, re-run failed checks; background fetch password notice and desktop notifications; small UI overhaul; fun mode. Before that: v0.5.1 (session 12, not released) — auto-fetch every minute by default (15 s and 30 s options), pull request check/review notices, line comments on the PR diff, all PR comments (paged), File or folder in advanced search, one Recover list with backups, focus back after dialogs, keyboard tests. Before that: v0.5.0 (session 11, merged to main as PR #5) — Arch in-app updates through pacman, pull request review + merge, issues, GitHub sign-in for HTTPS git, Recover (reflog), history content search, auto-fetch, editors/terminal/merge tool, beginner tips, large-repo speed, accessibility pass. Before that: v0.4.5 (session 10) — multiple windows, worktrees, submodules, Git LFS, commit signing + Verified, OpenCode in the Assistant; checks gate the installer builds. Before that: v0.4.2 (session 9, released as `v0.4.2`) — GitHub sign-in, clone from your repository list, pull requests (list with checks, create, check out), AI explain, AI pull request descriptions, AI conflict help. Before that: v0.4.0 — Batches A–C: everyday Git (amend, undo, tags, stash selected files, discard hunks/lines, auto-refresh), understanding code (blame, commit graph, compare any refs, image previews), conflicts and history (conflict resolver, edit commits, reset with backups) (session 8). Before that: v0.3.1 — readable update notes, Add to .gitignore (session 7)
 - **Windows:** verified by the user on a real Windows machine (2026-10-21, all features working); this environment still can't build for Windows
-- **Immediate next task:** after 0.7.1 is released, update the PKGBUILD checksum from the released .deb, and try the things listed under Known issues #15 by hand (several phones, a wrong clock, re-pairing after Remove).
+- **Immediate next task:** after 0.8.0 is released, update the PKGBUILD checksum from the released .deb, and do the hands-on remote-control checks only the user can do (Known issues #15 and #17: a real phone against 0.8.0's asking, two real computers paired, the relay restarted overnight, the phone app installed to the home screen).
 
 ## Feature tracker
 
@@ -39,7 +39,7 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
 - [x] Claude Code integration (detection verified with real CLI 2.1.304; terminal launch verified with xterm + stand-in executable; prompt passed as one argv entry)
 - [x] Application settings (persisted JSON, validated; keychain for keys with env fallback)
 - [x] Error handling and safety (classified errors, plain messages + technical details, confirmations + backend flags)
-- [x] Automated tests (Rust 189 unit + 32 integration on temp repos, plus 2 opt-in tests: live GitHub and 50 000-file status timing; frontend 138 vitest with axe checks — end of session 11). CI runs them only when installers are built (tags and manual runs); the Windows job stops if its tests fail
+- [x] Automated tests (Rust 294 unit + 67 integration on temp repos and stub relays, plus 3 opt-in tests: live GitHub, 50 000-file status timing and a real-phone envelope; frontend 222 vitest over 52 files with axe checks — end of session 16). CI runs them only when installers are built (tags and manual runs); the Windows job stops if its tests fail
 - [~] UI polish and visual QA (all main screens inspected on Linux/Xvfb, light + dark, min size; no screen-reader testing)
 - [x] Windows packaging (MSI + NSIS built by `.github/workflows/build-installers.yml` on windows-latest; installed and used by the user)
 - [x] Linux packaging (deb 5.1 MB and AppImage 80 MB built; AppImage launched; Arch/CachyOS `gitpilot-bin` package built with makepkg from `packaging/arch/PKGBUILD` — not yet installed on a real Arch system)
@@ -67,9 +67,47 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
 - [x] Fun mode (0.6.0): rope, car, ball and stamp scenes before pull, push, fetch and commit; off by default, always skippable, keyboard operable
 - [x] Remote control, 0.7.1: the relay channel, both secrets and the device id are HMAC-SHA256 of the pairing key, so either end can recreate the channel the relay forgot — pairing is permanent (4 unit tests, including a vector the phone app's tests pin too). Several computers per phone, each with its own name and sequence counters. `presence` on the relay drives a green dot. Phone UI: skeletons, quiet refresh every 20 s, roomier layout. Relay: claimable channels and presence (33 tests)
 - [x] Remote control from the phone (0.7.0): AES-256-GCM envelopes with replay and clock checks (19 unit tests, including one opened from an envelope the phone app really produced), relay client against a stub server (15 tests), command dispatch on temporary repositories (11 integration tests), QR encoder verified with a real QR decoder (7 tests), Settings → Remote control, phone app with WebCrypto (8 tests, one opening a Rust-sealed envelope). **Paired with a real phone and used end to end (2026-11-17).** The relay runs on the user's own host and was exercised live
+- [x] Remote control, 0.8.0 — asking and limits: per-device permissions chosen at pairing (`RemoteAllow`), a 30 s question on the computer for commit/pull/push with Allow once / Always allow / No (`remote/approval.rs`, 5 unit tests), a per-device rate limit of 60 commands and 20 changes a minute plus a three-minute cache of recent answers so a lost reply can't commit twice (`remote/guard.rs`, 7 unit tests), and an activity log in SQLite keeping the last 500 entries of command + repository + outcome only (`db.rs`, 3 unit tests). The sealed path itself is now integration-tested rather than just the commands behind it (30 integration tests)
+- [x] Remote control between computers, 0.8.0: `remote/control.rs` (controller, resend after 15 s, give up at 45 s, 3 unit tests) and a Remote computers section; 4 integration tests against a stub relay, including one that checks nothing readable crosses it and one that a computer is allowed no more than a phone. **Not yet run between two real computers**
+- [x] File explorer, 0.8.0: `git/tree.rs` — one folder per request, two index-only git reads, `ls-files --directory` for wholly ignored folders, symlinks shown but not followed (3 unit + 1 integration test); `ExplorerView` with status glyphs, filter, keyboard navigation, context menu and Open in editor (6 component tests, axe clean)
+- [x] File change tracker, 0.8.0: `git/timeline.rs` — every commit that touched a file with the name it had then, `--follow` across renames, +/- counts, binary handled (6 unit + 2 integration tests); `FileHistoryPanel` shows the diff for the selected commit. No page offset, because git's `--follow` ignores `--skip`
+- [x] Repository visualization, 0.8.0: `GraphView` draws every commit as a dot on its lane from the existing `layoutGraph`, windowed rendering (only the visible rows plus a margin), five zoom steps, refs on the row, and a detail panel per commit (4 component tests, axe clean)
+- [x] Antigravity, 0.8.0: detected from PATH (`antigravity`, `antigravity-ide`, `agy-ide`) and the usual Windows install directories, `--goto file:line` like the rest of the VS Code family; `agy` deliberately not probed (that is the separate CLI agent)
 - [~] Documentation and release preparation (README, CLAUDE.md, INSTALL.md, CHANGELOG, this file; CI builds installers and releases on tags; update packages are signed, installers are not — no code-signing certificate)
 
 ## Work log
+
+### Session 16 — 2026-12-07 (v0.8.0, branch `release/0.8.0`)
+- User: test the remote control feature, allow controlling from another computer, protect and secure
+  it, a full file explorer that can open files in the IDE, Antigravity support, a file change tracker
+  showing each file's evolution across commits, and a repository visualization of every commit.
+  Pictures in the release and on the website. Later: the old 0.8.0 roadmap becomes a single 0.8.5;
+  no co-author lines; the release branch lives in the same worktree as the others.
+- Design decisions taken with the user: a native Remote computers pane rather than the phone app in
+  a window, and "confirm the risky ones" rather than confirming everything or nothing.
+- **Testing remote control** (`tests/remote_control.rs`, 30 tests): the sealed path is now exercised
+  end to end. `service::handle_sealed` was split out of `handle_envelope` so a test can supply the
+  key instead of touching anyone's keychain, which is what made Known issues #15's cases testable:
+  a wrong clock, a replay, several devices, re-pairing after Remove.
+- **Hardening**: `remote/guard.rs` (rate limit + kept answers) and `remote/approval.rs` (the question
+  on the computer). Permissions are chosen while the pairing code is on screen, so a device meant to
+  run unattended can be set up that way on purpose; nobody at the computer means no after 30 s.
+  Activity log in SQLite, recording only the command name, the repository name and the outcome.
+  A real reliability hole closed on the way: a lost reply left the phone unable to tell whether its
+  commit had happened, and tapping again would have made a second one.
+- **Between computers**: `remote/control.rs` plus `ComputersView`. A stub relay with two mailboxes
+  keyed by secret (`tests/remote_between_computers.rs`) proves nothing readable crosses it.
+- **Files + the timeline**: `git/tree.rs`, `git/timeline.rs`, `commands::changes::tree_list`,
+  `commands::history::file_timeline`, `features/explorer/`. Found while building it: git's `--follow`
+  ignores `--skip`, so the timeline grows its limit instead of paging.
+- **Graph**: `features/graph/GraphView.tsx`, reusing `lib/graph.ts` so the two graphs agree.
+- `AppState` holds an injected notifier closure rather than an `AppHandle`: naming a Tauri type in
+  `AppState` pulled the webview runtime into the integration-test binary, which then failed to start
+  on Windows with `STATUS_ENTRYPOINT_NOT_FOUND`.
+- `vite.config.ts` now collects only `src/**` and `remote/src/**`: a git worktree under `.claude/`
+  is a second copy of every test file, and all of them were being run twice.
+- Checks: 294 Rust unit + 67 integration (3 opt-in ignored), 222 frontend over 52 files, typecheck,
+  lint, fmt, clippy — all passing.
 
 ### Session 15 — 2026-11-16/17 (v0.7.0, branch `release/0.7.0`)
 - User: build 0.7.0. The gist design in `docs/REMOTE_CONTROL.md` was dead (no GitHub token anywhere);
@@ -97,6 +135,16 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
 - Also fixed here: switching repository asked the new one for the previous one's commit
   (`fatal: bad object …`) — `commitsRepo` gates the detail and diff effects, and the "HEAD moved"
   effect no longer fights the automatic selection when the status is cleared on open.
+
+### Session 15d — 2026-11-18 (v0.7.3, branch `release/0.7.3`)
+- User, after living with 0.7.2 on a phone: the repository list was slow and the app didn't look like
+  a phone app. The computer resolved the git executable once per repository and asked each repository
+  in turn; it now resolves git once and asks them all at once, and opening a repository asks for the
+  status once rather than twice. Polling drops to about half a second for a short while after each
+  command, which is when another tap is likeliest.
+- The phone app was redesigned: icons instead of ASCII, repositories as cards with their branch and
+  what is waiting, files grouped with Stage all / Unstage all, filenames above their folder, the
+  commit box within thumb reach, and the last list shown immediately instead of a blank wait.
 
 ### Session 15c — 2026-11-17 (v0.7.2, branch `fix/0.7.2-remote`)
 - User, from the live phone app: the working bar span for ever, repositories flashed and never
@@ -328,6 +376,8 @@ first-run welcome; repositories page incl. missing folder; changes (staged delet
 
 15. **Remote control, what has not been tried** (session 15): one phone has been paired and used against 0.7.0. Not exercised by hand: several computers in one phone app, several phones at once, a phone whose clock is badly wrong (the five-minute window is unit-tested only), pairing again after Remove, and the phone app installed to the home screen rather than opened in a tab. 0.7.1's channel recreation is tested against the live relay with curl and in unit tests, but not yet by leaving a computer off overnight. A command in flight when the relay restarts is still lost rather than delivered late — the phone retries, the computer doesn't.
 16. **No notifications on the phone yet** (session 15): the phone shows news only while it is open. Background push needs the Android app (0.7.x) or Web Push with VAPID keys, neither of which is built.
+
+17. **0.8.0's remote work not yet run against real hardware** (session 16): the asking, the rate limit, the activity log and the kept answers are unit- and integration-tested, including against a stub relay, but no real phone has met 0.8.0's question and no two real computers have been paired. Unverified by hand: a device left to work unattended with Always allow, the 30 s refusal when nobody is at the computer, the relay restarting while a command is in flight between two computers, and the Remote computers pane over a slow mobile connection. The file explorer, the timeline and Graph have not been seen in the running app either — they are covered by component tests with a mocked backend and by integration tests against real temporary repositories.
 
 ## Roadmap (agreed with the user, 2026-10-21)
 

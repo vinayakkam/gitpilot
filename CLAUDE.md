@@ -36,6 +36,7 @@ React UI ──invoke()──▶ Tauri commands (src-tauri/src/commands/*) ─�
                                                                       ├─ claude_code.rs / opencode.rs (coding assistants)
                                                                       ├─ signing_keys.rs (SSH/GPG keys that can sign)
                                                                       ├─ watch.rs    (auto-refresh file watcher)
+                                                                      ├─ remote/     (remote control: crypto, relay, dispatch, guard, approval, control)
                                                                       └─ updates.rs  (install kind; Arch updates through pacman)
 ```
 
@@ -55,6 +56,8 @@ React UI ──invoke()──▶ Tauri commands (src-tauri/src/commands/*) ─�
   `reflog.rs` (Recover: HEAD reflog with lost commits marked),
   `signing.rs` (signing config, allowed signers, signature status), `lfs.rs` (Git LFS),
   `submodules.rs`, `worktrees.rs`,
+  `tree.rs` (one folder of the working tree at a time, for the file explorer),
+  `timeline.rs` (one file's history across commits, `--follow` across renames),
   `validate.rs` (input validation), `errors.rs` (stderr → `ErrorKind` classification),
   `redact.rs` (strips credentials from URLs/output before anything reaches the UI).
 - Commands take a `repo_id`, never a path. The backend resolves the path from the
@@ -101,6 +104,26 @@ Each tool is found from its settings path, then PATH, then known per-OS install 
 configured terminal, `$TERMINAL`, then common emulators; Windows opens a new console.
 Claude Code is also an AI provider (`claude_code::print`); OpenCode isn't.
 
+### Remote control (`src-tauri/src/remote/`, `remote/`, `features/remote`, `features/computers`)
+No account and no token anywhere. One pairing key, held only in the OS keychain, gives both ends the
+relay channel id, the two mailbox secrets and the device id (all HMAC-SHA256 of the key), so the
+channel can be recreated after the relay forgets it. The relay is a dumb two-mailbox post box on the
+user's own host (Flask, no database, no disk) and only ever sees AES-256-GCM envelopes it cannot
+read; the routing fields are the AAD.
+- `crypto.rs`: seal/open, replay guard, ±300 s clock window. `relay.rs`: the client (polling,
+  backoff, secret scrubbed from errors). `dispatch.rs`: the allowed commands onto `Repo`, by repo id,
+  sensitive files refused, push needs `confirmed`.
+- `guard.rs`: per device, 60 commands and 20 changes a minute, plus the last answers kept for three
+  minutes so a resent message is answered rather than done twice. Checked **before** the replay guard.
+- `approval.rs`: commit/pull/push need the device's permission (`settings.remote…allow`, chosen at
+  pairing) or a question on the computer, which refuses after 30 s. `Decision::Always` writes the
+  permission back.
+- `control.rs`: this computer driving another one (the same envelopes, the other direction).
+- The activity log lives in SQLite (`db.rs`, last 500) and records the command name, the repository
+  name and the outcome — **never** a commit message, a file path or anything from a diff.
+- `remote/` is the phone web app (WebCrypto, published to `olittechnologies.co.in/remote/`).
+  `docs/REMOTE_CONTROL.md` holds the protocol and the threat model.
+
 ### Type-safe IPC
 Rust structs derive `ts_rs::TS`; `cargo test` exports TypeScript definitions to
 `src/bindings/` (env `TS_RS_EXPORT_DIR` is set in `src-tauri/.cargo/config.toml`).
@@ -124,13 +147,14 @@ src/                     React app
   components/ui/         design-system primitives (Button, Dialog, Menu, Tooltip, …)
   components/layout/     Sidebar, RepoToolbar, Toaster
   features/<area>/       onboarding, repositories, overview, changes, diff, compare,
-                         history, branches, remotes, sync, assistant, settings,
-                         updates, palette
+                         history, graph, explorer, branches, remotes, sync, assistant,
+                         settings, remote, computers, fun, updates, palette
   styles/                tokens.css (design tokens, light/dark), base.css
 src-tauri/
   src/commands/          #[tauri::command] fns grouped by area
   src/git/               git layer (see above)
-  tests/                 integration tests on temporary repositories
+  src/remote/            remote control (see "Remote control" below)
+  tests/                 integration tests on temporary repositories and stub relays
   capabilities/          Tauri permission set (kept minimal)
 ```
 
@@ -184,12 +208,15 @@ libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev build-essential file`.
 ## Current implementation state
 
 See `DEVELOPMENT.md` → "Feature tracker", "Current implementation details" and "Known issues" for
-the authoritative status. In short (0.6.0): all core features are implemented and verified on Linux,
+the authoritative status. In short (0.8.0): all core features are implemented and verified on Linux,
 and on Windows by the user (up to 0.4.0); AI: Claude Code provider verified live, the others not.
 0.4.2 (GitHub, AI help), 0.4.5 (windows, worktrees, submodules, LFS, signing, OpenCode) and 0.5.0
 (Arch in-app updates, PR review, issues, GitHub over HTTPS, Recover, content search, auto-fetch,
 editors/merge tool, tips, large-repo speed, accessibility) are unit/integration-tested; see
-DEVELOPMENT.md for what still needs a real run.
+DEVELOPMENT.md for what still needs a real run. 0.7.x (remote control from a phone) was paired and
+used from a real phone; 0.8.0 (asking before risky commands, control between computers, Files, the
+per-file timeline, Graph, Antigravity) is unit/integration/component-tested but has not been run in
+the real app or against real hardware — see Known issues #17.
 
 Environment notes: `cargo test`/`cargo clippy` rebuild `target/debug/gitpilot` in dev-server mode (it
 loads http://localhost:1420), so for manual runs use `npm run tauri dev` or a `tauri build` output.
@@ -263,6 +290,21 @@ Key decisions:
 - Fun mode: `useFunGate().gate(kind, run)` wraps an action; scenes in `features/fun/FunGate.tsx` use tokens only
   and always offer a skip button.
 - Update notes: `latest.json` gets plain text (`scripts/notes.mjs`) because older versions display it raw; `ReleaseNotes` renders both plain and Markdown.
+- Remote control permissions are chosen at pairing (`pair_start(state, name, allow)`), not afterwards: a device
+  meant to run while nobody is at the computer must be set up that way on purpose. `approval::check` waits 30 s
+  and then refuses; `guard::Sentry::answer_for` is consulted **before** the replay guard, so a resent envelope
+  gets the first answer back instead of doing the work twice.
+- `AppState` names no Tauri type. It holds an injected notifier closure (`set_notifier`), because an `AppHandle`
+  field pulled the webview runtime into the integration-test binary and it failed to start on Windows.
+- The file explorer reads one folder per request (`git/tree.rs`): `ls-files` for tracked-ness and
+  `ls-files --others --ignored --directory` for ignores, both scoped by a pathspec. Change state is not asked
+  for — the frontend takes it from the status it already holds.
+- `git/timeline.rs` has no page offset: git's `--follow` silently ignores `--skip`, so "show older" asks for a
+  longer list. Each row carries the path the file had at that commit, which is the path the per-commit diff needs.
+- `GraphView` renders only the rows inside the scroll window plus a margin, and reuses `lib/graph.ts` so it and
+  the History graph can never disagree about the repository's shape.
+- Test collection is limited to `src/**` and `remote/src/**` in `vite.config.ts`: a git worktree under `.claude/`
+  is a second copy of every test file.
 
 ## Session continuity rules
 
