@@ -364,3 +364,14 @@ pub async fn lfs_install_hooks(state: State<'_, AppState>, id: i64) -> AppResult
     repo!(state, id, git, root, r);
     r.lfs_install_hooks().await
 }
+
+/// One folder of the working tree, for the file explorer.
+#[tauri::command]
+pub async fn tree_list(
+    state: State<'_, AppState>,
+    id: i64,
+    path: Option<String>,
+) -> AppResult<Vec<crate::git::tree::TreeEntry>> {
+    repo!(state, id, git, root, r);
+    r.list_dir(path.as_deref()).await
+}

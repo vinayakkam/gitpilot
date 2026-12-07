@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.8.0 — 2026-12-07
+
+### Remote control: nothing happens on your computer without being asked
+- **Risky commands now ask.** Reading is free, but the first time a phone or another computer
+  tries to commit, pull or push, GitPilot asks on the computer itself: allow once, always allow,
+  or no. Nobody at the computer means no, after thirty seconds. Each device's permissions are
+  listed in Settings → Remote control and can be changed or taken back at any time, and they are
+  chosen while the pairing code is still on screen, so a device meant to work unattended can be
+  set up that way deliberately rather than by accident.
+- **An activity log.** Every command a remote device ran, with the repository and whether it
+  worked. It records the command name, the repository name and the outcome — never a commit
+  message, a file path or anything out of a diff. The last 500 entries are kept, and Clear
+  empties it.
+- **A rate limit.** Sixty commands a minute per device, and twenty of those may change something.
+  A device that goes haywire — or a stolen key being hammered — cannot keep a repository busy.
+- **A lost reply can no longer commit twice.** If a reply went missing, the phone had no way to
+  know whether the commit had happened, and tapping again would have made a second one. Each
+  device's recent answers are now remembered for three minutes, so a repeat of the same message
+  gets the same answer back instead of doing the work again, and the phone app re-sends the
+  identical message after fifteen seconds rather than sitting silent.
+- **A written threat model.** `docs/REMOTE_CONTROL.md` now says plainly what a hostile relay can
+  and cannot do, what happens if a phone is stolen, and what GitPilot does not protect you from.
+
+### Drive one computer from another
+- **Remote computers.** The same pairing that works for a phone now works between two copies of
+  GitPilot: a new Remote computers section lists the other machine's repositories, its changes and
+  its recent commits, and can stage, unstage, fetch, pull, push and commit there. Pair by copying
+  one code — still no account, no token, and the relay only ever sees sealed bytes it cannot read.
+- A computer is allowed no more than a phone: the same permissions, the same asking, the same log.
+
+### A file explorer, and every file's story
+- **Files.** The repository as a folder of files rather than a list of changes. Each entry says
+  what Git thinks of it — its change where there is one, otherwise untracked or ignored — and any
+  file or folder can be opened in your editor. One folder is read at a time, so a repository with
+  a hundred thousand files opens as fast as a small one.
+- **A file's whole history.** Pick a file and every commit that ever touched it appears, newest
+  first, with what that commit did to it, the lines added and removed, and the diff. Renames are
+  followed, and each row shows the name the file had at the time.
+
+### See the shape of your repository
+- **Graph.** Every commit as a dot on its lane, the lines between them the parent links, and refs
+  marked where they point — so a merge, a long-lived branch or a tangle of feature branches is
+  something you can look at instead of reconstructing from a list. Zoom out to take in a release's
+  worth of work; pick a dot to see that commit's message and files beside it.
+
+### Also
+- **Antigravity.** Found automatically like the other editors, so Open in editor and the Assistant
+  work without filling in a path.
+
 ## 0.7.3 — 2026-11-18
 
 ### Remote control: faster, and a proper mobile design

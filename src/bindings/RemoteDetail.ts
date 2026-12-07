@@ -3,7 +3,7 @@ import type { RemoteCommit } from "./RemoteCommit";
 import type { RemoteFile } from "./RemoteFile";
 import type { RepoState } from "./RepoState";
 
-export type RemoteDetail = { files: Array<RemoteFile>, commits: Array<RemoteCommit>, id: bigint, name: string, branch: string | null, ahead: number | null, behind: number | null, changed: number, conflicts: number, 
+export type RemoteDetail = { files: Array<RemoteFile>, commits: Array<RemoteCommit>, id: number, name: string, branch: string | null, ahead: number | null, behind: number | null, changed: number, conflicts: number, 
 /**
  * Mid-merge, mid-rebase and so on, so the phone can say "finish this on the computer".
  */

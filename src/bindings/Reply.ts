@@ -4,6 +4,9 @@ import type { ErrorKind } from "./ErrorKind";
 /**
  * What goes back to the phone. Errors keep the app's own plain wording, so the phone shows the
  * same sentence the desktop would -- already redacted, because `AppError` redacts its detail.
+ *
+ * Read as well as written since 0.8.0: a GitPilot driving another one opens the far computer's
+ * answers with this.
  */
 export type Reply = { ok: boolean, 
 /**

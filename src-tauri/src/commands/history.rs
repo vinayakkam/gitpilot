@@ -271,3 +271,15 @@ pub async fn backup_delete(
     repo!(state, id, git, root, r);
     r.backup_delete(&name).await
 }
+
+/// Every commit that touched one file, newest first, with the name it had then.
+#[tauri::command]
+pub async fn file_timeline(
+    state: State<'_, AppState>,
+    id: i64,
+    path: String,
+    limit: u32,
+) -> AppResult<crate::git::timeline::FileTimeline> {
+    repo!(state, id, git, root, r);
+    r.file_timeline(&path, limit).await
+}

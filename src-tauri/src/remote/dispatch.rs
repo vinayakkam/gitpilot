@@ -14,6 +14,7 @@ use ts_rs::TS;
 use crate::error::{AppError, AppResult, ErrorKind};
 use crate::git::repo::{PullOptions, Repo, RepoState};
 use crate::git::status::{Area, ChangeType};
+use crate::remote::approval::Need;
 use crate::state::AppState;
 
 /// The largest diff worth sending to a phone. The relay refuses anything bigger anyway.
@@ -30,34 +31,42 @@ pub enum Command {
     List,
     /// One repository: its branch, changed files and recent commits.
     Open {
+        #[ts(type = "number")]
         repo: i64,
     },
     /// One file's diff.
     Diff {
+        #[ts(type = "number")]
         repo: i64,
         path: String,
         area: Area,
     },
     Stage {
+        #[ts(type = "number")]
         repo: i64,
         paths: Vec<String>,
     },
     Unstage {
+        #[ts(type = "number")]
         repo: i64,
         paths: Vec<String>,
     },
     Commit {
+        #[ts(type = "number")]
         repo: i64,
         message: String,
     },
     Fetch {
+        #[ts(type = "number")]
         repo: i64,
     },
     Pull {
+        #[ts(type = "number")]
         repo: i64,
     },
     /// Never a force push. `confirmed` is the extra tap on the phone.
     Push {
+        #[ts(type = "number")]
         repo: i64,
         confirmed: bool,
     },
@@ -68,10 +77,70 @@ pub enum Command {
     Unpair,
 }
 
+impl Command {
+    /// The command's name on the wire. Used for the activity log, so it must stay the word the
+    /// phone sends rather than anything prettier.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::List => "list",
+            Self::Open { .. } => "open",
+            Self::Diff { .. } => "diff",
+            Self::Stage { .. } => "stage",
+            Self::Unstage { .. } => "unstage",
+            Self::Commit { .. } => "commit",
+            Self::Fetch { .. } => "fetch",
+            Self::Pull { .. } => "pull",
+            Self::Push { .. } => "push",
+            Self::Unpair => "unpair",
+        }
+    }
+
+    /// Which repository this is about, if any.
+    pub fn repo(&self) -> Option<i64> {
+        match *self {
+            Self::Open { repo }
+            | Self::Diff { repo, .. }
+            | Self::Stage { repo, .. }
+            | Self::Unstage { repo, .. }
+            | Self::Commit { repo, .. }
+            | Self::Fetch { repo }
+            | Self::Pull { repo }
+            | Self::Push { repo, .. } => Some(repo),
+            Self::List | Self::Unpair => None,
+        }
+    }
+
+    /// What the user has to have agreed to before this runs.
+    pub fn need(&self) -> Need {
+        match self {
+            Self::Commit { .. } => Need::Commit,
+            Self::Pull { .. } => Need::Pull,
+            Self::Push { .. } => Need::Push,
+            // Staging and fetching change nothing a click can't put back, and the rest only read.
+            _ => Need::Nothing,
+        }
+    }
+
+    /// Does this write anything? Only used for the tighter half of the rate limit: these are the
+    /// commands that run git with the index, the working tree or the network.
+    pub fn changes(&self) -> bool {
+        matches!(
+            self,
+            Self::Stage { .. }
+                | Self::Unstage { .. }
+                | Self::Commit { .. }
+                | Self::Fetch { .. }
+                | Self::Pull { .. }
+                | Self::Push { .. }
+        )
+    }
+}
+
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct RemoteRepo {
+    #[ts(type = "number")]
     pub id: i64,
     pub name: String,
     pub branch: Option<String>,
@@ -129,7 +198,10 @@ pub struct RemoteDetail {
 
 /// What goes back to the phone. Errors keep the app's own plain wording, so the phone shows the
 /// same sentence the desktop would -- already redacted, because `AppError` redacts its detail.
-#[derive(Debug, Clone, Serialize, TS)]
+///
+/// Read as well as written since 0.8.0: a GitPilot driving another one opens the far computer's
+/// answers with this.
+#[derive(Debug, Clone, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Reply {
@@ -157,6 +229,19 @@ impl Reply {
     fn with(mut self, data: impl Serialize) -> Self {
         self.data = serde_json::to_value(data).ok();
         self
+    }
+
+    /// The user said no, or never said yes, or the device has asked for too much too quickly.
+    /// Sealed and sent like any other answer: a device should be told it was refused, not left
+    /// waiting to time out.
+    pub fn refused(message: impl Into<String>) -> Self {
+        Self {
+            ok: false,
+            message: message.into(),
+            kind: Some(ErrorKind::PermissionDenied),
+            detail: None,
+            data: None,
+        }
     }
 
     /// A command this build doesn't know: a phone running a newer version of the app.

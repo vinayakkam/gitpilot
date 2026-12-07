@@ -6,7 +6,15 @@ import type { AiProviderKind } from "@/bindings/AiProviderKind";
 import type { AiSuggestions } from "@/bindings/AiSuggestions";
 import type { AiText } from "@/bindings/AiText";
 import type { AppInfo } from "@/bindings/AppInfo";
+import type { Decision } from "@/bindings/Decision";
+import type { Need } from "@/bindings/Need";
 import type { Pairing } from "@/bindings/Pairing";
+import type { PendingApproval } from "@/bindings/PendingApproval";
+import type { RemoteActivity } from "@/bindings/RemoteActivity";
+import type { RemoteAllow } from "@/bindings/RemoteAllow";
+import type { RemoteComputer } from "@/bindings/RemoteComputer";
+import type { Command as RemoteCommand } from "@/bindings/Command";
+import type { Reply as RemoteReply } from "@/bindings/Reply";
 import type { RemoteStatus } from "@/bindings/RemoteStatus";
 import type { Area } from "@/bindings/Area";
 import type { Branch } from "@/bindings/Branch";
@@ -32,6 +40,8 @@ import type { RebaseCommit } from "@/bindings/RebaseCommit";
 import type { RebaseStep } from "@/bindings/RebaseStep";
 import type { ResetMode } from "@/bindings/ResetMode";
 import type { BlameResult } from "@/bindings/BlameResult";
+import type { FileTimeline } from "@/bindings/FileTimeline";
+import type { TreeEntry } from "@/bindings/TreeEntry";
 import type { CommitFile } from "@/bindings/CommitFile";
 import type { Tag } from "@/bindings/Tag";
 import type { FileDiff } from "@/bindings/FileDiff";
@@ -125,6 +135,8 @@ export const api = {
   stashPaths: (id: number, message: string, includeUntracked: boolean, paths: string[]) =>
     invoke<void>("stash_paths", { id, message, includeUntracked, paths }),
   fileBlame: (id: number, path: string, rev: string | null) => invoke<BlameResult>("file_blame", { id, path, rev }),
+  fileTimeline: (id: number, path: string, limit: number) => invoke<FileTimeline>("file_timeline", { id, path, limit }),
+  treeList: (id: number, path: string | null) => invoke<TreeEntry[]>("tree_list", { id, path }),
   compareFiles: (id: number, base: string, head: string, threeDot: boolean) => invoke<CommitFile[]>("compare_files", { id, base, head, threeDot }),
   compareFileDiff: (id: number, base: string, head: string, threeDot: boolean, path: string, origPath: string | null) =>
     invoke<FileDiff>("compare_file_diff", { id, base, head, threeDot, path, origPath }),
@@ -244,10 +256,40 @@ export const api = {
   // Remote control (a paired phone)
   remoteStatus: () => invoke<RemoteStatus>("remote_status"),
   remoteEnable: (enabled: boolean) => invoke<RemoteStatus>("remote_enable", { enabled }),
-  remotePairStart: (name: string) => invoke<Pairing>("remote_pair_start", { name }),
+  remotePairStart: (name: string, allow: RemoteAllow) => invoke<Pairing>("remote_pair_start", { name, allow }),
   remoteDeviceRemove: (device: string) => invoke<RemoteStatus>("remote_device_remove", { device }),
   /** Checks for waiting commands now instead of at the next pass; returns how many were handled. */
   remotePollNow: () => invoke<number>("remote_poll_now"),
+  /** What each paired device has asked this computer to do, newest first. */
+  remoteActivity: (limit = 100) => invoke<RemoteActivity[]>("remote_activity", { limit }),
+  remoteActivityClear: () => invoke<void>("remote_activity_clear"),
+  /** Commands waiting for a yes or no, for a window that was opened after one was asked. */
+  remoteApprovals: () => invoke<PendingApproval[]>("remote_approvals"),
+  /** Answers one. False when it is no longer waiting: it timed out, or another window answered. */
+  remoteApprovalAnswer: (id: string, decision: Decision) => invoke<boolean>("remote_approval_answer", { id, decision }),
+  /** Turns one kind of command on or off for one device. */
+  remoteDeviceAllow: (device: string, need: Need, allowed: boolean) =>
+    invoke<RemoteStatus>("remote_device_allow", { device, need, allowed }),
+  /** Fires when a device asks for something that needs a yes on this computer. */
+  onRemoteApproval: (cb: (p: PendingApproval) => void): Promise<UnlistenFn> =>
+    listen<PendingApproval>("remote-approval", (ev) => cb(ev.payload)),
+  /** Fires when a waiting question is over -- answered elsewhere, or it timed out. */
+  onRemoteApprovalDone: (cb: (id: string) => void): Promise<UnlistenFn> =>
+    listen<string>("remote-approval-done", (ev) => cb(ev.payload)),
+  // Driving another computer from this one.
+  /** The computers this one can drive. */
+  remoteControlList: () => invoke<RemoteComputer[]>("remote_control_list"),
+  /** Adds one from a pairing code (the code itself or the whole link), and says hello to check it. */
+  remoteControlAdd: (code: string, name: string) => invoke<RemoteComputer>("remote_control_add", { code, name }),
+  remoteControlRemove: (device: string) => invoke<void>("remote_control_remove", { device }),
+  /**
+   * Runs one of the allowed commands on that computer. The answer is the far machine's own,
+   * including its refusals -- this end cannot ask for anything a paired phone couldn't.
+   */
+  remoteControlRun: (device: string, command: RemoteCommand) => invoke<RemoteReply>("remote_control_run", { device, command }),
+
+  /** Fires when a line has been added to the activity log. */
+  onRemoteActivity: (cb: () => void): Promise<UnlistenFn> => listen("remote-activity-added", () => cb()),
 
   // GitHub
   githubAccount: () => invoke<GitHubAccount>("github_account"),

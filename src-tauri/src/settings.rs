@@ -198,8 +198,56 @@ pub struct RemoteDevice {
     pub last_seen: Option<i64>,
     /// Highest sequence number accepted from this phone; replays are anything at or below it.
     /// Kept here so it survives a restart -- in memory only, a restart would reopen that window.
+    #[ts(type = "number")]
     pub seq_in: u64,
     /// Next sequence number this computer will use when answering it.
+    #[ts(type = "number")]
+    pub seq_out: u64,
+    /// What this device may do without being confirmed on the computer again.
+    pub allow: RemoteAllow,
+}
+
+/// What a paired device has been allowed to do, per kind of command.
+///
+/// Reading is always allowed: a device that is paired can see the repositories, their status and a
+/// file's changes, because that is the whole point of pairing it. Anything that writes -- to the
+/// working tree, to history, or to a remote -- starts as "ask me", and the first time it is used
+/// the computer shows what is being asked for and who is asking. "Always allow" ticks it here, and
+/// Settings can untick it again at any time.
+///
+/// Defaults are all false, which is also what an older settings file deserialises to: a phone
+/// paired before 0.8.0 has to be allowed afresh, deliberately.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct RemoteAllow {
+    /// Commit what has been staged.
+    pub commit: bool,
+    /// Pull, which changes the working tree.
+    pub pull: bool,
+    /// Push to a remote, where other people can see it. Never a force push, allowed or not.
+    pub push: bool,
+}
+
+/// One computer *this* one can drive (0.8.0). The opposite end of the same kind of pairing.
+///
+/// Its key is in the OS keychain, like a phone's, under its own name -- never here.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct RemoteComputer {
+    /// The device id this end puts in every envelope, derived from the key.
+    pub device: String,
+    /// What the far computer calls itself, once it has said; otherwise what the user typed.
+    pub name: String,
+    pub channel_id: String,
+    #[ts(type = "number")]
+    pub added_at: i64,
+    /// Last time it answered.
+    #[ts(type = "number | null")]
+    pub last_ok: Option<i64>,
+    /// Next sequence number this end will use. Rises with every command sent.
+    #[ts(type = "number")]
     pub seq_out: u64,
 }
 
@@ -213,6 +261,9 @@ pub struct RemoteSettings {
     /// key, so a different relay cannot read or forge anything.
     pub relay_base: String,
     pub devices: Vec<RemoteDevice>,
+    /// Computers this one can drive. Independent of `enabled`, which is only about being driven:
+    /// controlling another machine does not mean letting anything control this one.
+    pub computers: Vec<RemoteComputer>,
 }
 
 impl Default for RemoteSettings {
@@ -221,6 +272,7 @@ impl Default for RemoteSettings {
             enabled: false,
             relay_base: crate::remote::relay::DEFAULT_BASE.to_string(),
             devices: Vec::new(),
+            computers: Vec::new(),
         }
     }
 }

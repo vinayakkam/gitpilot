@@ -105,7 +105,7 @@ fn strip_prefix_path(s: &str) -> Option<String> {
 }
 
 /// Undoes git's C-style quoting ("a\tb", "\303\251", …) for paths.
-fn unquote(s: &str) -> String {
+pub(crate) fn unquote(s: &str) -> String {
     if !(s.starts_with('"') && s.ends_with('"') && s.len() >= 2) {
         return s.to_string();
     }

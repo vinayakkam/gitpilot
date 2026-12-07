@@ -36,8 +36,9 @@ pub async fn remote_pair_start(
     app: AppHandle,
     state: State<'_, AppState>,
     name: String,
+    allow: crate::settings::RemoteAllow,
 ) -> AppResult<Pairing> {
-    let pairing = service::pair_start(&state, &name).await?;
+    let pairing = service::pair_start(&state, &name, allow).await?;
     service::spawn_loop(&app);
     Ok(pairing)
 }
@@ -69,4 +70,104 @@ pub fn start_if_enabled(app: &AppHandle) {
             service::spawn_loop(app);
         }
     }
+}
+
+/// Everything a device has asked this computer to do, newest first. Shown in Settings so the user
+/// can see what happened while they weren't there.
+#[tauri::command]
+pub async fn remote_activity(
+    state: State<'_, AppState>,
+    limit: u32,
+) -> AppResult<Vec<crate::db::RemoteActivity>> {
+    state.db(|c| crate::db::remote_activity_list(c, limit))
+}
+
+#[tauri::command]
+pub async fn remote_activity_clear(state: State<'_, AppState>) -> AppResult<()> {
+    state.db(crate::db::remote_activity_clear)
+}
+
+/// Commands still waiting for a yes or no, for a window that has just been opened.
+#[tauri::command]
+pub async fn remote_approvals(
+    state: State<'_, AppState>,
+) -> AppResult<Vec<crate::remote::approval::PendingApproval>> {
+    Ok(state.approvals_pending())
+}
+
+/// Answers one waiting command. False when it is no longer waiting: it timed out, or another
+/// window answered it first.
+#[tauri::command]
+pub async fn remote_approval_answer(
+    state: State<'_, AppState>,
+    id: String,
+    decision: crate::remote::approval::Decision,
+) -> AppResult<bool> {
+    Ok(state.approval_answer(&id, decision))
+}
+
+/// Turns one kind of command on or off for one device, from the Settings list.
+#[tauri::command]
+pub async fn remote_device_allow(
+    state: State<'_, AppState>,
+    device: String,
+    need: crate::remote::approval::Need,
+    allowed: bool,
+) -> AppResult<RemoteStatus> {
+    state.update_settings(|s| {
+        if let Some(d) = s.remote.devices.iter_mut().find(|d| d.id == device) {
+            if allowed {
+                need.grant(&mut d.allow);
+            } else {
+                match need {
+                    crate::remote::approval::Need::Nothing => {}
+                    crate::remote::approval::Need::Commit => d.allow.commit = false,
+                    crate::remote::approval::Need::Pull => d.allow.pull = false,
+                    crate::remote::approval::Need::Push => d.allow.push = false,
+                }
+            }
+        }
+    })?;
+    Ok(service::status(&state).await)
+}
+
+// --- Driving another computer (0.8.0) --------------------------------------------------------
+//
+// The mirror image of everything above: there, a device drives this computer; here, this computer
+// drives another. Same protocol, same commands, same confirmations on the far machine.
+
+/// The computers this one can drive.
+#[tauri::command]
+pub async fn remote_control_list(
+    state: State<'_, AppState>,
+) -> AppResult<Vec<crate::settings::RemoteComputer>> {
+    Ok(state.settings().remote.computers)
+}
+
+/// Adds one from a pairing code, and says hello to make sure it works.
+#[tauri::command]
+pub async fn remote_control_add(
+    state: State<'_, AppState>,
+    code: String,
+    name: String,
+) -> AppResult<crate::settings::RemoteComputer> {
+    crate::remote::control::add(&state, &code, &name).await
+}
+
+#[tauri::command]
+pub async fn remote_control_remove(state: State<'_, AppState>, device: String) -> AppResult<()> {
+    crate::remote::control::remove(&state, &device).await
+}
+
+/// Runs one of the allowed commands on that computer and hands back its answer verbatim.
+///
+/// The command is the same `Command` a phone sends, so this cannot ask for anything a phone
+/// cannot: the far computer is the only thing that decides what is allowed.
+#[tauri::command]
+pub async fn remote_control_run(
+    state: State<'_, AppState>,
+    device: String,
+    command: crate::remote::dispatch::Command,
+) -> AppResult<crate::remote::dispatch::Reply> {
+    crate::remote::control::run(&state, &device, &command).await
 }

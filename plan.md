@@ -36,7 +36,24 @@ account, no token, and nothing readable passing through the relay in the middle.
 - 0.7.x: seeing a file's changes on the phone, and an Android app built with Tauri mobile with
   background notifications.
 
-## 0.8.0: safety and understanding
+## 0.8.0: a bigger reach, and seeing your repository
+
+Remote control grown up, and three new ways to look at a repository.
+
+- Remote control tested properly: the whole sealed-envelope path covered end to end, several
+  computers in one phone app, a badly wrong phone clock, re-pairing after Remove, and a relay
+  restart in the middle of a command.
+- Control one computer from another: pair two GitPilots and drive the far one from a pane in the
+  app, over the same relay and the same small set of allowed commands.
+- Remote control hardened: a confirmation on the computer before anything that changes it, an
+  activity log of what each device did, rate limiting, and the threat model written down.
+- File explorer: browse the whole working tree as a tree, with each file's Git status, and open a
+  single file in your editor.
+- Antigravity IDE alongside the editors GitPilot already finds.
+- File change tracker: one view of how a single file evolved, commit by commit, with each change.
+- Repository visualization: every commit drawn as a graph you can zoom and move around.
+
+## 0.8.5: safety, understanding, and big repositories
 
 Moved here from 0.7.0, which became remote control.
 

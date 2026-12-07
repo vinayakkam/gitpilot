@@ -255,7 +255,7 @@ fn mtime_secs(p: &Path) -> Option<i64> {
 }
 
 impl Repo<'_> {
-    async fn read<I, S>(&self, args: I) -> AppResult<String>
+    pub(crate) async fn read<I, S>(&self, args: I) -> AppResult<String>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<std::ffi::OsStr>,

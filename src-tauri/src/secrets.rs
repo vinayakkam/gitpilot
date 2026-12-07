@@ -232,3 +232,48 @@ pub fn remote_clear(device: &str) -> AppResult<()> {
         Err(e) => Err(remote_keychain_err(e)),
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// The other direction (0.8.0): the key for a computer *this* one controls.
+//
+// Kept apart from the phones' keys above, under its own account name, so the two lists can never
+// be mistaken for one another: a key here means "I can drive that machine", a key there means
+// "that device can drive me". Same key material, opposite ends of the same pairing.
+// ---------------------------------------------------------------------------------------------
+
+fn control_account(device: &str) -> String {
+    format!("control-{device}")
+}
+
+fn control_entry(device: &str) -> Result<keyring::Entry, keyring::Error> {
+    keyring::Entry::new(SERVICE, &control_account(device))
+}
+
+/// Stores the pairing key for a computer this one controls.
+pub fn control_set(device: &str, key: &str) -> AppResult<()> {
+    control_entry(device)
+        .and_then(|e| e.set_password(key))
+        .map_err(|e| {
+            AppError::new(
+                ErrorKind::Keychain,
+                "The system keychain isn't available, so that computer's key can't be stored.",
+            )
+            .with_detail(e.to_string())
+        })
+}
+
+/// `None` when it was never added, or the keychain can't be read.
+pub fn control_get(device: &str) -> Option<String> {
+    control_entry(device).and_then(|e| e.get_password()).ok()
+}
+
+pub fn control_clear(device: &str) -> AppResult<()> {
+    match control_entry(device).and_then(|e| e.delete_credential()) {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(AppError::new(
+            ErrorKind::Keychain,
+            "The system keychain wouldn't let go of that computer's key.",
+        )
+        .with_detail(e.to_string())),
+    }
+}
