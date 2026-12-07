@@ -10,6 +10,7 @@ import { AssistantView } from "@/features/assistant/AssistantView";
 import { BranchesView } from "@/features/branches/BranchesView";
 import { ChangesView } from "@/features/changes/ChangesView";
 import { ExplorerView } from "@/features/explorer/ExplorerView";
+import { GraphView } from "@/features/graph/GraphView";
 import { HistoryView } from "@/features/history/HistoryView";
 import { RepoActionsProvider, useRepoActions } from "@/features/onboarding/RepoActions";
 import { Welcome } from "@/features/onboarding/Welcome";
@@ -70,6 +71,7 @@ function RepoWorkspace() {
         {section === "changes" && <ChangesView />}
         {section === "history" && <HistoryView />}
         {section === "files" && <ExplorerView />}
+        {section === "graph" && <GraphView />}
         {section === "branches" && <BranchesView />}
         {section === "remotes" && <RemotesView />}
         {section === "assistant" && <AssistantView />}
@@ -92,7 +94,7 @@ function Shell() {
       } else if (mod && e.key === ",") {
         e.preventDefault();
         setPage("settings");
-      } else if (mod && !e.shiftKey && /^[1-8]$/.test(e.key) && activeRepo) {
+      } else if (mod && !e.shiftKey && /^[1-9]$/.test(e.key) && activeRepo) {
         e.preventDefault();
         const s = SECTIONS.find((x) => x.key === e.key);
         if (s) setSection(s.id);

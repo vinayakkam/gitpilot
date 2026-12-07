@@ -11,7 +11,7 @@ import { api, onProgress } from "@/lib/api";
 import { toAppError } from "@/lib/errors";
 import { windowRepoId } from "@/lib/windows";
 
-export type Section = "overview" | "changes" | "history" | "files" | "branches" | "remotes" | "assistant" | "pulls";
+export type Section = "overview" | "changes" | "history" | "graph" | "files" | "branches" | "remotes" | "assistant" | "pulls";
 export type Page = "repo" | "repositories" | "computers" | "settings";
 export type SettingsTab = "general" | "appearance" | "git" | "github" | "remote" | "ai" | "claude" | "updates" | "about";
 

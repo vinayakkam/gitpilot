@@ -54,6 +54,12 @@ async function advance(ms: number) {
   }
   for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
 }
+/** Waits for the first (or nth) post without winding the clock: sealing is real work. */
+async function untilPosted(posted: unknown[], n: number) {
+  for (let i = 0; i < 500 && posted.length < n; i++) await new Promise((r) => setImmediate(r));
+  if (posted.length < n) throw new Error(`only ${posted.length} of ${n} posts arrived`);
+}
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -66,6 +72,8 @@ describe("Relay.run", () => {
     const client = new Relay("https://relay.example", { ...pairing, device: (await derive(KEY)).device });
 
     const running = client.run({ cmd: "list" }).catch(() => null);
+    // Sealing is real crypto, so wait for the first post before touching the clock.
+    await untilPosted(relay.posted, 1);
     // Fifteen seconds of silence: it should try again rather than sit there.
     await advance(16_000);
 

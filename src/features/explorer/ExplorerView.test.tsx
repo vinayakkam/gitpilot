@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { TreeEntry } from "@/bindings/TreeEntry";
 import { AppStoreProvider } from "@/store/AppStore";
 import { expectNoAxeViolations } from "@/test/axe";
 import { repo, settings, status } from "@/test/fixtures";
@@ -19,10 +20,16 @@ vi.mock("@/lib/api", () => ({ api, onProgress: () => Promise.resolve(() => {}) }
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: vi.fn(() => Promise.resolve()) }));
 
-const entry = (name: string, over: Partial<ReturnType<typeof base>> = {}) => ({ ...base(name), ...over });
-function base(name: string) {
-  return { name, path: name, dir: false, tracked: true, ignored: false, size: 120, link: false };
-}
+const entry = (name: string, over: Partial<TreeEntry> = {}): TreeEntry => ({
+  name,
+  path: name,
+  dir: false,
+  tracked: true,
+  ignored: false,
+  size: 120,
+  link: false,
+  ...over,
+});
 
 const top = [
   entry("src", { dir: true, size: null }),
