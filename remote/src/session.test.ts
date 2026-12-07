@@ -54,9 +54,16 @@ async function advance(ms: number) {
   }
   for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
 }
-/** Waits for the first (or nth) post without winding the clock: sealing is real work. */
+/**
+ * Waits for the nth post, in small steps. Sealing an envelope is real crypto, so the
+ * post can land several turns in; the clock has to creep forward too, because the
+ * client awaits a timer before it sends.
+ */
 async function untilPosted(posted: unknown[], n: number) {
-  for (let i = 0; i < 500 && posted.length < n; i++) await new Promise((r) => setImmediate(r));
+  for (let waited = 0; waited < 5_000 && posted.length < n; waited += 50) {
+    for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
+    await vi.advanceTimersByTimeAsync(50);
+  }
   if (posted.length < n) throw new Error(`only ${posted.length} of ${n} posts arrived`);
 }
 
