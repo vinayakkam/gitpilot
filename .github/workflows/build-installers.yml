@@ -211,6 +211,9 @@ jobs:
       # serves only from the newest non-pre-release. Publish as a full release for updates to reach users.
       - uses: softprops/action-gh-release@v2
         with:
+          # Every release is called "GitPilot v0.7.3" and so on; left to itself the action names
+          # it after the tag alone, which reads as a stray tag rather than a release.
+          name: GitPilot ${{ github.ref_name }}
           prerelease: false
           files: |
             dist/**/*.msi
