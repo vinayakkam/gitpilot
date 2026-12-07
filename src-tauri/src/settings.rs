@@ -198,8 +198,10 @@ pub struct RemoteDevice {
     pub last_seen: Option<i64>,
     /// Highest sequence number accepted from this phone; replays are anything at or below it.
     /// Kept here so it survives a restart -- in memory only, a restart would reopen that window.
+    #[ts(type = "number")]
     pub seq_in: u64,
     /// Next sequence number this computer will use when answering it.
+    #[ts(type = "number")]
     pub seq_out: u64,
     /// What this device may do without being confirmed on the computer again.
     pub allow: RemoteAllow,
@@ -227,6 +229,28 @@ pub struct RemoteAllow {
     pub push: bool,
 }
 
+/// One computer *this* one can drive (0.8.0). The opposite end of the same kind of pairing.
+///
+/// Its key is in the OS keychain, like a phone's, under its own name -- never here.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct RemoteComputer {
+    /// The device id this end puts in every envelope, derived from the key.
+    pub device: String,
+    /// What the far computer calls itself, once it has said; otherwise what the user typed.
+    pub name: String,
+    pub channel_id: String,
+    #[ts(type = "number")]
+    pub added_at: i64,
+    /// Last time it answered.
+    #[ts(type = "number | null")]
+    pub last_ok: Option<i64>,
+    /// Next sequence number this end will use. Rises with every command sent.
+    #[ts(type = "number")]
+    pub seq_out: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]
@@ -237,6 +261,9 @@ pub struct RemoteSettings {
     /// key, so a different relay cannot read or forge anything.
     pub relay_base: String,
     pub devices: Vec<RemoteDevice>,
+    /// Computers this one can drive. Independent of `enabled`, which is only about being driven:
+    /// controlling another machine does not mean letting anything control this one.
+    pub computers: Vec<RemoteComputer>,
 }
 
 impl Default for RemoteSettings {
@@ -245,6 +272,7 @@ impl Default for RemoteSettings {
             enabled: false,
             relay_base: crate::remote::relay::DEFAULT_BASE.to_string(),
             devices: Vec::new(),
+            computers: Vec::new(),
         }
     }
 }

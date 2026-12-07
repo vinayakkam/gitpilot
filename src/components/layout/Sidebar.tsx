@@ -7,6 +7,7 @@ import {
   GitPullRequest,
   History,
   LayoutList,
+  MonitorSmartphone,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -235,6 +236,13 @@ export function Sidebar() {
           collapsed={collapsed}
           active={page === "repositories"}
           onClick={() => setPage("repositories")}
+        />
+        <NavItem
+          icon={<MonitorSmartphone size={16} />}
+          label="Computers"
+          collapsed={collapsed}
+          active={page === "computers"}
+          onClick={() => setPage("computers")}
         />
         <NavItem
           icon={<SettingsIcon size={16} />}

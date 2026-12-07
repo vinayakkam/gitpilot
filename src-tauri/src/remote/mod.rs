@@ -10,12 +10,14 @@
 //! * `approval` -- asking the person at the computer before anything is changed.
 //! * `relay`  -- the HTTP client for the post box, its polling pace and its backoff.
 //! * `dispatch` -- the short list of things a phone may ask for, onto the app's own functions.
+//! * `control` -- the other end: driving another computer's GitPilot from this one.
 //! * `service`  -- pairing, and the loop that listens for a paired phone.
 //!
 //! Off by default. Pairing is a QR code shown on this computer and scanned by the phone, so no
 //! account, token or password is involved anywhere in the feature.
 
 pub mod approval;
+pub mod control;
 pub mod crypto;
 pub mod dispatch;
 pub mod guard;

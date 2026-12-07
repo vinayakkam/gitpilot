@@ -28,11 +28,11 @@ lastSeen: number | null,
  * Highest sequence number accepted from this phone; replays are anything at or below it.
  * Kept here so it survives a restart -- in memory only, a restart would reopen that window.
  */
-seqIn: bigint, 
+seqIn: number, 
 /**
  * Next sequence number this computer will use when answering it.
  */
-seqOut: bigint, 
+seqOut: number, 
 /**
  * What this device may do without being confirmed on the computer again.
  */

@@ -93,7 +93,11 @@ fn pairing_of(device: &str) -> AppResult<RemotePairing> {
 ///
 /// The phone is "paired" the moment it says hello; until then the device sits in settings with no
 /// `last_seen`, and Settings shows it as waiting.
-pub async fn pair_start(state: &AppState, name: &str) -> AppResult<Pairing> {
+pub async fn pair_start(
+    state: &AppState,
+    name: &str,
+    allow: crate::settings::RemoteAllow,
+) -> AppResult<Pairing> {
     let name = name.trim();
     if name.is_empty() || name.len() > 60 {
         return Err(AppError::invalid(
@@ -124,9 +128,13 @@ pub async fn pair_start(state: &AppState, name: &str) -> AppResult<Pairing> {
             last_seen: None,
             seq_in: 0,
             seq_out: 0,
-            // Reading straight away; everything that writes is asked for the first time it is
-            // used, on this computer, where the user can see what is being asked.
-            allow: Default::default(),
+            // Whatever the user ticked while the code was on screen. Nothing by default: then
+            // each kind of command is asked for the first time it is used, on this computer.
+            //
+            // Ticking it here matters for a device that will be used while nobody is at this
+            // machine -- a phone on a train, or another computer driving this one -- because
+            // there would otherwise be nobody to answer the question.
+            allow,
         });
     })?;
 

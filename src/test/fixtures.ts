@@ -18,7 +18,7 @@ export const settings: Settings = {
   assistantTool: "claudeCode",
   opencode: { path: "" },
   github: { clientId: "", useForHttps: true },
-  remote: { enabled: false, relayBase: "https://api.olittechnologies.co.in", devices: [] },
+  remote: { enabled: false, relayBase: "https://api.olittechnologies.co.in", devices: [], computers: [] },
   tools: { editor: "", editorPath: "", mergeTool: "" },
   reopenLastRepo: true,
   autoRefresh: true,

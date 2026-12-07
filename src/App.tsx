@@ -15,6 +15,7 @@ import { Welcome } from "@/features/onboarding/Welcome";
 import { OverviewView } from "@/features/overview/OverviewView";
 import { PullRequestsView } from "@/features/github/PullRequestsView";
 import { CommandPalette } from "@/features/palette/CommandPalette";
+import { ComputersView } from "@/features/computers/ComputersView";
 import { RemoteApprovals } from "@/features/remote/RemoteApprovals";
 import { RemotesView } from "@/features/remotes/RemotesView";
 import { RepositoriesView } from "@/features/repositories/RepositoriesView";
@@ -129,6 +130,8 @@ function Shell() {
           <Welcome />
         ) : page === "settings" ? (
           <SettingsView />
+        ) : page === "computers" ? (
+          <ComputersView />
         ) : page === "repositories" || !activeRepo ? (
           <RepositoriesView />
         ) : (

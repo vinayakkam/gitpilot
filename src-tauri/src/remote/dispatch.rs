@@ -31,34 +31,42 @@ pub enum Command {
     List,
     /// One repository: its branch, changed files and recent commits.
     Open {
+        #[ts(type = "number")]
         repo: i64,
     },
     /// One file's diff.
     Diff {
+        #[ts(type = "number")]
         repo: i64,
         path: String,
         area: Area,
     },
     Stage {
+        #[ts(type = "number")]
         repo: i64,
         paths: Vec<String>,
     },
     Unstage {
+        #[ts(type = "number")]
         repo: i64,
         paths: Vec<String>,
     },
     Commit {
+        #[ts(type = "number")]
         repo: i64,
         message: String,
     },
     Fetch {
+        #[ts(type = "number")]
         repo: i64,
     },
     Pull {
+        #[ts(type = "number")]
         repo: i64,
     },
     /// Never a force push. `confirmed` is the extra tap on the phone.
     Push {
+        #[ts(type = "number")]
         repo: i64,
         confirmed: bool,
     },
@@ -132,6 +140,7 @@ impl Command {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct RemoteRepo {
+    #[ts(type = "number")]
     pub id: i64,
     pub name: String,
     pub branch: Option<String>,
@@ -189,7 +198,10 @@ pub struct RemoteDetail {
 
 /// What goes back to the phone. Errors keep the app's own plain wording, so the phone shows the
 /// same sentence the desktop would -- already redacted, because `AppError` redacts its detail.
-#[derive(Debug, Clone, Serialize, TS)]
+///
+/// Read as well as written since 0.8.0: a GitPilot driving another one opens the far computer's
+/// answers with this.
+#[derive(Debug, Clone, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Reply {

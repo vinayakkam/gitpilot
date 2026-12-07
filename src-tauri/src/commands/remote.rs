@@ -36,8 +36,9 @@ pub async fn remote_pair_start(
     app: AppHandle,
     state: State<'_, AppState>,
     name: String,
+    allow: crate::settings::RemoteAllow,
 ) -> AppResult<Pairing> {
-    let pairing = service::pair_start(&state, &name).await?;
+    let pairing = service::pair_start(&state, &name, allow).await?;
     service::spawn_loop(&app);
     Ok(pairing)
 }
@@ -128,4 +129,45 @@ pub async fn remote_device_allow(
         }
     })?;
     Ok(service::status(&state).await)
+}
+
+// --- Driving another computer (0.8.0) --------------------------------------------------------
+//
+// The mirror image of everything above: there, a device drives this computer; here, this computer
+// drives another. Same protocol, same commands, same confirmations on the far machine.
+
+/// The computers this one can drive.
+#[tauri::command]
+pub async fn remote_control_list(
+    state: State<'_, AppState>,
+) -> AppResult<Vec<crate::settings::RemoteComputer>> {
+    Ok(state.settings().remote.computers)
+}
+
+/// Adds one from a pairing code, and says hello to make sure it works.
+#[tauri::command]
+pub async fn remote_control_add(
+    state: State<'_, AppState>,
+    code: String,
+    name: String,
+) -> AppResult<crate::settings::RemoteComputer> {
+    crate::remote::control::add(&state, &code, &name).await
+}
+
+#[tauri::command]
+pub async fn remote_control_remove(state: State<'_, AppState>, device: String) -> AppResult<()> {
+    crate::remote::control::remove(&state, &device).await
+}
+
+/// Runs one of the allowed commands on that computer and hands back its answer verbatim.
+///
+/// The command is the same `Command` a phone sends, so this cannot ask for anything a phone
+/// cannot: the far computer is the only thing that decides what is allowed.
+#[tauri::command]
+pub async fn remote_control_run(
+    state: State<'_, AppState>,
+    device: String,
+    command: crate::remote::dispatch::Command,
+) -> AppResult<crate::remote::dispatch::Reply> {
+    crate::remote::control::run(&state, &device, &command).await
 }

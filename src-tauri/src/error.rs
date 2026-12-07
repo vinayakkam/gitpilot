@@ -3,10 +3,13 @@
 //! Serialized as `{ kind, message, detail }`. `kind` is a stable code the UI can switch on,
 //! `message` is a plain-language explanation, `detail` is (redacted) technical output.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+/// `Deserialize` as well as `Serialize` since 0.8.0: one GitPilot reads another's answers over
+/// remote control, and an answer carries the kind so the far computer's wording can be shown with
+/// the same meaning it had there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum ErrorKind {
