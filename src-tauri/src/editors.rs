@@ -61,6 +61,23 @@ const KNOWN: &[Known] = &[
         with_folder: true,
         windows: &["Programs/cursor/Cursor.exe"],
     },
+    // Google's agent-first IDE (0.8.0). Built on VS Code, so it takes `--goto file:line` like
+    // the rest of that family. Its command is called different things depending on how it was
+    // installed -- the IDE's own "install command in PATH" has used `antigravity`,
+    // `antigravity-ide` and `agy-ide` -- so all three are looked for. (`agy` on its own is the
+    // separate Antigravity CLI agent, not the editor, and is deliberately not here.)
+    Known {
+        id: "antigravity",
+        name: "Antigravity",
+        bins: &["antigravity", "antigravity-ide", "agy-ide"],
+        goto: Goto::Flag,
+        with_folder: true,
+        windows: &[
+            "Programs/Antigravity/Antigravity.exe",
+            "Programs/Antigravity IDE/Antigravity.exe",
+            "Antigravity/Antigravity.exe",
+        ],
+    },
     Known {
         id: "zed",
         name: "Zed",
@@ -375,6 +392,41 @@ mod tests {
             ["/r/src/a b.rs"]
         );
         assert_eq!(args_for(None, false, root, None), ["/r"]);
+    }
+
+    #[test]
+    fn every_known_editor_is_named_once_and_can_be_found() {
+        // A duplicate id would make Settings show two entries that behave differently, and an
+        // empty `bins` would make an editor undetectable on Linux.
+        let mut ids: Vec<&str> = KNOWN.iter().map(|k| k.id).collect();
+        ids.sort_unstable();
+        let count = ids.len();
+        ids.dedup();
+        assert_eq!(ids.len(), count, "two editors share an id");
+        assert!(KNOWN.iter().all(|k| !k.bins.is_empty()));
+    }
+
+    #[test]
+    fn antigravity_opens_a_file_at_a_line_like_the_rest_of_the_vs_code_family() {
+        let k = KNOWN
+            .iter()
+            .find(|k| k.id == "antigravity")
+            .expect("Antigravity is one of the known editors");
+
+        assert_eq!(k.goto, Goto::Flag);
+        assert!(k.with_folder, "it keeps the repository open as a workspace");
+        assert!(k.bins.contains(&"antigravity"));
+        // The CLI agent is a different program: finding it would open the wrong thing.
+        assert!(!k.bins.contains(&"agy"));
+        assert_eq!(
+            args_for(
+                Some(k.goto),
+                k.with_folder,
+                Path::new("/r"),
+                Some((Path::new("/r/src/a.rs"), Some(12)))
+            ),
+            ["/r", "--goto", "/r/src/a.rs:12"]
+        );
     }
 
     #[test]
