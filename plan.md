@@ -52,6 +52,13 @@ Remote control grown up, and three new ways to look at a repository.
 - Antigravity IDE alongside the editors GitPilot already finds.
 - File change tracker: one view of how a single file evolved, commit by commit, with each change.
 - Repository visualization: every commit drawn as a graph you can zoom and move around.
+- Per-device permissions, an attribution check in Files, earlier versions in Updates, every
+  installed editor found, an icon per file format, token burner mode. *(Added during the release:
+  the first pass was sent back.)*
+
+**Left for 0.8.5:** Graph is shipped marked WIP. Limbs can cross on a history with many branches
+alive at once, because angles are shared by subtree weight with no collision pass. A real layout
+needs one, plus a minimap and a way to filter to a branch.
 
 ## 0.8.5: safety, understanding, and big repositories
 
