@@ -14,6 +14,7 @@ import { Menu, useMenu, type MenuItem } from "@/components/ui/Menu";
 import { EmptyState, ErrorNotice } from "@/components/ui/Misc";
 import { SearchField } from "@/components/ui/SearchField";
 import { Spinner } from "@/components/ui/Spinner";
+import { Segmented } from "@/components/ui/Segmented";
 import { Splitter, usePanelWidth } from "@/components/ui/Splitter";
 import { FileGlyph, TreeCaret } from "@/components/ui/FileGlyph";
 import { StatusGlyph } from "@/components/ui/StatusGlyph";
@@ -23,6 +24,7 @@ import { api } from "@/lib/api";
 import type { AppError } from "@/bindings/AppError";
 import { toAppError } from "@/lib/errors";
 import { useStore } from "@/store/AppStore";
+import { AttributionPanel } from "./AttributionPanel";
 import { FileHistoryPanel } from "./FileHistoryPanel";
 
 /** Bytes, in the units a person reads rather than the ones a computer stores. */
@@ -57,6 +59,7 @@ export function ExplorerView() {
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<TreeEntry | null>(null);
   const [filter, setFilter] = useState("");
+  const [tab, setTab] = useState<"history" | "who">("history");
   const [width, setWidth] = usePanelWidth("explorer", 340, 220, 620);
   const menu = useMenu();
   const [menuFor, setMenuFor] = useState<TreeEntry | null>(null);
@@ -287,12 +290,21 @@ export function ExplorerView() {
                 {selected.path}
               </span>
               {selected.size != null && <span className="shrink-0 text-[11px] text-muted">{fileSize(selected.size)}</span>}
+              <Segmented
+                value={tab}
+                onChange={setTab}
+                label="What to show about this file"
+                options={[
+                  { value: "history", label: "History" },
+                  { value: "who", label: "Who wrote it" },
+                ]}
+              />
               <Button size="sm" icon={<ExternalLink size={14} />} onClick={() => editor(selected.path)}>
                 Open in editor
               </Button>
             </div>
             <div className="min-h-0 flex-1">
-              <FileHistoryPanel path={selected.path} />
+              {tab === "history" ? <FileHistoryPanel path={selected.path} /> : <AttributionPanel path={selected.path} />}
             </div>
           </div>
         ) : (

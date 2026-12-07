@@ -283,3 +283,14 @@ pub async fn file_timeline(
     repo!(state, id, git, root, r);
     r.file_timeline(&path, limit).await
 }
+
+/// Who the commits behind a file's lines say wrote them: a person, or an agent.
+#[tauri::command]
+pub async fn file_attribution(
+    state: State<'_, AppState>,
+    id: i64,
+    path: String,
+) -> AppResult<crate::git::attribution::FileAttribution> {
+    repo!(state, id, git, root, r);
+    r.file_attribution(&path).await
+}

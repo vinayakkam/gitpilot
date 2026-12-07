@@ -1,6 +1,7 @@
 //! Git integration layer. All git processes are spawned by `runner`.
 
 pub mod assist;
+pub mod attribution;
 pub mod diff;
 pub mod eol;
 pub mod errors;
