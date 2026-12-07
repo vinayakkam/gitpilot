@@ -36,6 +36,16 @@
   --color-danger: var(--danger);
   --color-danger-hover: var(--danger-hover);
   --color-success: var(--success);
+  --color-file-code: var(--file-code);
+  --color-file-markup: var(--file-markup);
+  --color-file-style: var(--file-style);
+  --color-file-data: var(--file-data);
+  --color-file-doc: var(--file-doc);
+  --color-file-image: var(--file-image);
+  --color-file-media: var(--file-media);
+  --color-file-archive: var(--file-archive);
+  --color-file-config: var(--file-config);
+  --color-file-folder: var(--file-folder);
   --color-selection: var(--selection);
   --color-focus: var(--focus);
   --font-sans: var(--font-ui);

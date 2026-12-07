@@ -36,6 +36,18 @@
   --row-h: 28px;
   --font-ui: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", "Cascadia Mono", "DejaVu Sans Mono", monospace;
+  /* File-type colours for the Files tree. The hue says what kind of file it is; the icon
+     says which one, so colour is never the only signal. */
+  --file-code: #2f6fd0;
+  --file-markup: #c2510c;
+  --file-style: #7c4dc4;
+  --file-data: #1d7a4b;
+  --file-doc: #4f5a6b;
+  --file-image: #b03a86;
+  --file-media: #1c7582;
+  --file-archive: #8a6a2f;
+  --file-config: #0f7490;
+  --file-folder: #a07a1e;
   /* Fun mode illustrations (features/fun). */
   --fun-sky: #e8eefb;
   --fun-sun: #f6c453;
@@ -88,6 +100,16 @@
   --focus: #7b93f5;
   --selection: #2a3456;
   --shadow-overlay: 0 16px 40px -8px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.06);
+  --file-code: #76a7f0;
+  --file-markup: #f09a60;
+  --file-style: #b795ee;
+  --file-data: #5cc28b;
+  --file-doc: #9aa5b5;
+  --file-image: #e585bf;
+  --file-media: #62c2cf;
+  --file-archive: #d6b063;
+  --file-config: #5bbcd4;
+  --file-folder: #e0bb63;
   --fun-sky: #141a2a;
   --fun-sun: #e8d9a8;
   --fun-cloud: #252c3d;

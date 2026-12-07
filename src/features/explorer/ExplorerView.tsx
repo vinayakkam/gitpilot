@@ -1,15 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  ChevronDown,
-  ChevronRight,
   Copy,
   ExternalLink,
-  File as FileIcon,
   FileSearch,
-  Folder,
-  FolderOpen,
   History,
-  Link2,
   RefreshCw,
 } from "lucide-react";
 import type { TreeEntry } from "@/bindings/TreeEntry";
@@ -21,6 +15,7 @@ import { EmptyState, ErrorNotice } from "@/components/ui/Misc";
 import { SearchField } from "@/components/ui/SearchField";
 import { Spinner } from "@/components/ui/Spinner";
 import { Splitter, usePanelWidth } from "@/components/ui/Splitter";
+import { FileGlyph, TreeCaret } from "@/components/ui/FileGlyph";
 import { StatusGlyph } from "@/components/ui/StatusGlyph";
 import { cx } from "@/components/ui/cx";
 import { useExternalTools } from "@/features/tools/useExternalTools";
@@ -52,17 +47,6 @@ interface Row {
 interface Loaded {
   entries?: TreeEntry[];
   error?: AppError;
-}
-
-function Caret({ open, hidden }: { open: boolean; hidden: boolean }) {
-  if (hidden) return <span className="inline-block w-3.5 shrink-0" />;
-  return open ? <ChevronDown size={14} className="shrink-0 text-muted" /> : <ChevronRight size={14} className="shrink-0 text-muted" />;
-}
-
-function Icon({ entry, open }: { entry: TreeEntry; open: boolean }) {
-  if (entry.dir) return open ? <FolderOpen size={14} className="shrink-0 text-muted" /> : <Folder size={14} className="shrink-0 text-muted" />;
-  if (entry.link) return <Link2 size={14} className="shrink-0 text-muted" />;
-  return <FileIcon size={14} className="shrink-0 text-muted" />;
 }
 
 export function ExplorerView() {
@@ -242,8 +226,8 @@ export function ExplorerView() {
               style={{ paddingLeft: 8 + depth * 14 }}
               title={entry.ignored ? `${entry.path} — ignored by .gitignore` : entry.path}
             >
-              <Caret open={isOpen} hidden={!entry.dir} />
-              <Icon entry={entry} open={isOpen} />
+              <TreeCaret open={isOpen} hidden={!entry.dir} />
+              <FileGlyph name={entry.name} dir={entry.dir} open={isOpen} link={entry.link} />
               <span className="min-w-0 flex-1 truncate">{entry.name}</span>
               {change ? (
                 <StatusGlyph change={change} />
@@ -279,6 +263,7 @@ export function ExplorerView() {
         {selected && !selected.dir ? (
           <div className="flex h-full min-h-0 flex-col">
             <div className="flex items-center gap-2 border-b border-subtle px-3 py-2">
+              <FileGlyph name={selected.name} link={selected.link} size={15} />
               <span className="min-w-0 flex-1 truncate font-mono text-[12px]" title={selected.path}>
                 {selected.path}
               </span>
