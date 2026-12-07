@@ -82,6 +82,7 @@ import type { ReviewEvent } from "@/bindings/ReviewEvent";
 import type { ReflogEntry } from "@/bindings/ReflogEntry";
 import type { UpdateProgress } from "@/bindings/UpdateProgress";
 import type { UpdateSupport } from "@/bindings/UpdateSupport";
+import type { PastRelease } from "@/bindings/PastRelease";
 import type { Worktree } from "@/bindings/Worktree";
 
 export const api = {
@@ -93,6 +94,7 @@ export const api = {
   secretSet: (provider: AiProviderKind, key: string) => invoke<KeyStatus>("secret_set", { provider, key }),
   secretClear: (provider: AiProviderKind) => invoke<KeyStatus>("secret_clear", { provider }),
   updateSupport: () => invoke<UpdateSupport>("update_support"),
+  updateVersions: () => invoke<PastRelease[]>("update_versions"),
   updateInstallPacman: (onProgress: (p: UpdateProgress) => void) => {
     const ch = new Channel<UpdateProgress>();
     ch.onmessage = onProgress;

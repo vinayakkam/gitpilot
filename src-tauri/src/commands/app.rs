@@ -88,6 +88,13 @@ pub fn update_support() -> crate::updates::UpdateSupport {
     crate::updates::support()
 }
 
+/// Every published version, newest first, so someone can go back to one that worked for them.
+#[tauri::command]
+pub async fn update_versions(app: tauri::AppHandle) -> AppResult<Vec<crate::updates::PastRelease>> {
+    let running = app.package_info().version.to_string();
+    crate::updates::past_releases(&running).await
+}
+
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

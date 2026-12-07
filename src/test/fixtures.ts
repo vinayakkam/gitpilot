@@ -29,6 +29,7 @@ export const settings: Settings = {
   desktopNotifications: false,
   funMode: false,
   checkForUpdates: true,
+  skippedUpdate: "",
   lastRepoId: 1,
 };
 

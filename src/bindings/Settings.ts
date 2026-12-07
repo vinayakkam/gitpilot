@@ -80,4 +80,9 @@ dismissedTips: Array<string>,
 /**
  * Look for a new version on startup (at most once a day).
  */
-checkForUpdates: boolean, lastRepoId: number | null, };
+checkForUpdates: boolean, 
+/**
+ * A version the user said no to. GitPilot stops offering that one, and only that one: the
+ * next release asks again, so saying "not this one" never means "never again".
+ */
+skippedUpdate: string, lastRepoId: number | null, };
