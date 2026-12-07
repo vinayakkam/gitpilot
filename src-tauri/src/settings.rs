@@ -350,6 +350,10 @@ pub struct Settings {
     pub desktop_notifications: bool,
     /// Fun mode: pull a rope, push a car uphill, throw a ball or stamp before those actions.
     pub fun_mode: bool,
+    /// Token burner mode: watch an agent write the last commit out, line by line, while
+    /// nothing whatsoever happens. Kashish thought this is fun.
+    #[serde(default)]
+    pub token_burner: bool,
     /// Short explanations shown the first time something happens (staging, conflicts, …).
     pub tips: bool,
     /// Tips the user closed (ids like "stage", "conflict").
@@ -393,6 +397,7 @@ impl Default for Settings {
             success_notifications: true,
             desktop_notifications: false,
             fun_mode: false,
+            token_burner: false,
             tips: true,
             dismissed_tips: Vec::new(),
             check_for_updates: true,

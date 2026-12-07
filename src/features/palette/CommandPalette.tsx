@@ -6,6 +6,7 @@ import {
   Code,
   DownloadCloud,
   FileClock,
+  Flame,
   FolderGit2,
   FolderOpen,
   FolderPlus,
@@ -33,6 +34,7 @@ import { toAppError } from "@/lib/errors";
 import { modKey } from "@/lib/platform";
 import { useDebounced } from "@/lib/useAsync";
 import { useOpenWindow } from "@/features/repositories/useOpenWindow";
+import { burnTokens } from "@/features/fun/TokenBurner";
 import { useStore } from "@/store/AppStore";
 import { useExternalTools } from "@/features/tools/useExternalTools";
 
@@ -133,6 +135,8 @@ export function CommandPalette() {
       }
       out.push({ id: "editor", group: "Actions", label: "Open in editor", icon: <Code size={15} />, run: () => tools.editor() });
       out.push({ id: "terminal", group: "Actions", label: "Open a terminal here", icon: <SquareTerminal size={15} />, run: () => tools.terminal() });
+      if (store.settings?.tokenBurner)
+        out.push({ id: "burn", group: "Actions", label: "Burn some tokens", icon: <Flame size={15} />, run: () => burnTokens() });
       for (const br of branches.filter((x) => !x.isRemote && !x.isCurrent).slice(0, f ? 50 : 5))
         out.push({ id: `br-${br.name}`, group: "Switch branch", label: br.name, icon: <GitBranch size={15} />, run: () => switchTo({ kind: "local", name: br.name }) });
     }

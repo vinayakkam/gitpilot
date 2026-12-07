@@ -70,6 +70,11 @@ desktopNotifications: boolean,
  */
 funMode: boolean, 
 /**
+ * Token burner mode: watch an agent write the last commit out, line by line, while
+ * nothing whatsoever happens. Kashish thought this is fun.
+ */
+tokenBurner: boolean, 
+/**
  * Short explanations shown the first time something happens (staging, conflicts, …).
  */
 tips: boolean, 

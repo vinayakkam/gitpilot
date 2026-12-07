@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Download, GitBranch, GitPullRequest, Info, Palette, Search, Settings2, Smartphone, Sparkles, Terminal } from "lucide-react";
+import { Download, Flame, GitBranch, GitPullRequest, Info, Palette, Search, Settings2, Smartphone, Sparkles, Terminal } from "lucide-react";
 import { openLink } from "@/lib/links";
 import type { CliToolInfo } from "@/bindings/CliToolInfo";
 import type { Settings } from "@/bindings/Settings";
@@ -10,6 +10,7 @@ import { ErrorNotice } from "@/components/ui/Misc";
 import { Spinner } from "@/components/ui/Spinner";
 import { api } from "@/lib/api";
 import { useAsync } from "@/lib/useAsync";
+import { burnTokens } from "@/features/fun/TokenBurner";
 import { plural } from "@/lib/format";
 import { allowDesktopNotifications } from "@/lib/desktopNotify";
 import { useStore, type SettingsTab } from "@/store/AppStore";
@@ -132,6 +133,19 @@ function GeneralPane({ settings, set }: PaneProps) {
           checked={settings.funMode}
           onChange={(funMode) => void set({ funMode })}
         />
+        <Switch
+          label="Token burner mode"
+          description="Watch an agent write your last commit out again, line by line, with a counter of the tokens it isn't spending. Nothing is called and nothing changes. Kashish thought this is fun."
+          checked={settings.tokenBurner}
+          onChange={(tokenBurner) => void set({ tokenBurner })}
+        />
+        {settings.tokenBurner && (
+          <div>
+            <Button size="sm" icon={<Flame size={14} />} onClick={burnTokens}>
+              Burn some tokens
+            </Button>
+          </div>
+        )}
       </Group>
       <Group title="Notifications">
         <Switch label="Show a notification when an operation succeeds" description="Errors are always shown." checked={settings.successNotifications} onChange={(successNotifications) => void set({ successNotifications })} />

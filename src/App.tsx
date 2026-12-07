@@ -19,6 +19,7 @@ import { PullRequestsView } from "@/features/github/PullRequestsView";
 import { CommandPalette } from "@/features/palette/CommandPalette";
 import { ComputersView } from "@/features/computers/ComputersView";
 import { RemoteApprovals } from "@/features/remote/RemoteApprovals";
+import { TokenBurner } from "@/features/fun/TokenBurner";
 import { RemotesView } from "@/features/remotes/RemotesView";
 import { RepositoriesView } from "@/features/repositories/RepositoriesView";
 import { SettingsView } from "@/features/settings/SettingsView";
@@ -147,6 +148,7 @@ function Shell() {
       <Toaster />
       <TitleTooltips />
       <RemoteApprovals />
+      <TokenBurner />
     </div>
   );
 }

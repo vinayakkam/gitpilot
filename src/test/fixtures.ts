@@ -28,6 +28,7 @@ export const settings: Settings = {
   successNotifications: true,
   desktopNotifications: false,
   funMode: false,
+  tokenBurner: false,
   checkForUpdates: true,
   skippedUpdate: "",
   lastRepoId: 1,
