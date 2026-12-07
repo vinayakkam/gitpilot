@@ -60,26 +60,35 @@ beforeEach(() => {
 const inStore = (ui: React.ReactNode) => render(<AppStoreProvider>{ui}</AppStoreProvider>);
 
 describe("GraphView", () => {
-  it("draws a dot per commit and says how wide the history is", async () => {
+  it("draws the repository as a map, not a list of rows", async () => {
     const { container } = inStore(<GraphView />);
 
     expect(await screen.findByText(/4 commits/)).toBeInTheDocument();
     // Two lanes, because the side branch runs beside main until the merge.
     expect(screen.getByText(/2 lanes/)).toBeInTheDocument();
-    await waitFor(() => expect(container.querySelectorAll("circle").length).toBeGreaterThanOrEqual(4));
-    expect(screen.getByText("First commit")).toBeInTheDocument();
+    expect(screen.getByText(/oldest left, newest right/)).toBeInTheDocument();
+    // A dot and a hit target per commit, and a line per parent link.
+    await waitFor(() => expect(container.querySelectorAll("circle").length).toBeGreaterThanOrEqual(8));
+    expect(container.querySelectorAll("path").length).toBeGreaterThanOrEqual(4);
+    // Refs are drawn where they point, rather than listed beside a subject.
     expect(screen.getByText(/HEAD -> main/)).toBeInTheDocument();
+    // The subjects are not drawn: this is a map, and it reads one commit at a time below.
+    expect(screen.queryByText("First commit")).not.toBeInTheDocument();
     await expectNoAxeViolations(container);
   });
 
-  it("shows what a commit did when its row is clicked", async () => {
-    inStore(<GraphView />);
-    fireEvent.click(await screen.findByText("Merge the side branch"));
+  it("shows what a commit did when its dot is clicked", async () => {
+    const { container } = inStore(<GraphView />);
+    await screen.findByText(/4 commits/);
+
+    const targets = container.querySelectorAll('circle[fill="transparent"]');
+    // The newest commit is the merge, and it is the last one laid out.
+    fireEvent.click(targets[0]!);
 
     await waitFor(() => expect(api.commitGet).toHaveBeenCalledWith(1, commits[0]!.hash));
-    expect(await screen.findByText("Merge")).toBeInTheDocument();
-    expect(screen.getByText("src/main.rs")).toBeInTheDocument();
-    expect(screen.getByText(/against the first parent/)).toBeInTheDocument();
+    expect(await screen.findByText("Merge the side branch")).toBeInTheDocument();
+    expect(screen.getByText("Merge")).toBeInTheDocument();
+    expect(await screen.findByText("src/main.rs")).toBeInTheDocument();
   });
 
   it("zooms out and back again", async () => {
@@ -88,7 +97,7 @@ describe("GraphView", () => {
     expect(screen.getByText("100%")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
-    expect(screen.getByText("80%")).toBeInTheDocument();
+    expect(screen.getByText("70%")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Reset zoom" }));
     expect(screen.getByText("100%")).toBeInTheDocument();

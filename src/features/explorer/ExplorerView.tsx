@@ -213,28 +213,47 @@ export function ExplorerView() {
               aria-selected={active}
               aria-expanded={entry.dir ? isOpen : undefined}
               onClick={() => activate(entry)}
+              onDoubleClick={() => !entry.dir && editor(entry.path)}
               onContextMenu={(e) => {
                 setMenuFor(entry);
                 setSelected(entry);
                 menu.openAtPointer(e);
               }}
               className={cx(
-                "flex cursor-default items-center gap-1.5 px-2 py-[3px] text-[13px] hover:bg-hover",
-                active && "bg-selected",
-                entry.ignored && "text-muted",
+                "group relative flex h-(--row-h) cursor-default items-center gap-1.5 pr-2 text-base",
+                active ? "bg-selection" : "hover:bg-surface-2",
+                entry.ignored && "text-faint",
               )}
-              style={{ paddingLeft: 8 + depth * 14 }}
               title={entry.ignored ? `${entry.path} — ignored by .gitignore` : entry.path}
             >
-              <TreeCaret open={isOpen} hidden={!entry.dir} />
-              <FileGlyph name={entry.name} dir={entry.dir} open={isOpen} link={entry.link} />
-              <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+              {/* A guide line per level of nesting: without them a deep tree is a wall of
+                  names and you lose track of which folder you are inside. */}
+              {Array.from({ length: depth }, (_, i) => (
+                <span key={i} aria-hidden className="ml-2 h-full w-0 shrink-0 border-l border-border" />
+              ))}
+              <span className={cx("ml-2 flex items-center gap-1.5", depth > 0 && "ml-1.5")}>
+                <TreeCaret open={isOpen} hidden={!entry.dir} />
+                <FileGlyph name={entry.name} dir={entry.dir} open={isOpen} link={entry.link} />
+              </span>
+              <span className={cx("min-w-0 flex-1 truncate", entry.ignored && "italic")}>{entry.name}</span>
+              {!entry.dir && (
+                <IconButton
+                  label={`Open ${entry.name} in the editor`}
+                  icon={<ExternalLink size={13} />}
+                  size="sm"
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    editor(entry.path);
+                  }}
+                />
+              )}
               {change ? (
                 <StatusGlyph change={change} />
               ) : !entry.tracked && !entry.ignored ? (
                 <StatusGlyph change="untracked" />
               ) : null}
-              {entry.size != null && <span className="shrink-0 font-mono text-[11px] text-muted">{fileSize(entry.size)}</span>}
+              {entry.size != null && <span className="w-14 shrink-0 text-right font-mono text-xs text-faint">{fileSize(entry.size)}</span>}
             </div>
           );
         })}
@@ -246,7 +265,7 @@ export function ExplorerView() {
   return (
     <div className="flex h-full min-h-0">
       <div className="flex min-h-0 flex-col" style={{ width }}>
-        <div className="flex items-center gap-2 border-b border-subtle px-2 py-1.5">
+        <div className="flex items-center gap-2 border-b border-border px-2 py-1.5">
           <SearchField value={filter} onChange={setFilter} placeholder="Filter this folder…" label="Filter files" />
           <IconButton
             label="Refresh"
@@ -262,7 +281,7 @@ export function ExplorerView() {
       <div className="min-w-0 flex-1 bg-surface">
         {selected && !selected.dir ? (
           <div className="flex h-full min-h-0 flex-col">
-            <div className="flex items-center gap-2 border-b border-subtle px-3 py-2">
+            <div className="flex items-center gap-2 border-b border-border px-3 py-2">
               <FileGlyph name={selected.name} link={selected.link} size={15} />
               <span className="min-w-0 flex-1 truncate font-mono text-[12px]" title={selected.path}>
                 {selected.path}

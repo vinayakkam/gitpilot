@@ -115,7 +115,7 @@ export function FileHistoryPanel({ path, onOpenCommit }: { path: string; onOpenC
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <ul className="max-h-[42%] min-h-0 shrink-0 overflow-auto border-b border-subtle" aria-label={`Commits that changed ${path}`}>
+      <ul className="max-h-[42%] min-h-0 shrink-0 overflow-auto border-b border-border" aria-label={`Commits that changed ${path}`}>
         {timeline.map((c) => {
           const active = c.hash === selected;
           return (
@@ -126,8 +126,8 @@ export function FileHistoryPanel({ path, onOpenCommit }: { path: string; onOpenC
                 onClick={() => setSelected(c.hash)}
                 onDoubleClick={() => onOpenCommit?.(c.hash)}
                 className={cx(
-                  "flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-hover",
-                  active && "bg-selected",
+                  "flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-surface-2",
+                  active && "bg-selection",
                 )}
               >
                 <StatusGlyph change={GLYPH[c.kind]} />
