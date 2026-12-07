@@ -39,9 +39,9 @@ export interface TreeLayout {
 }
 
 /** Length of one step along a limb, before zoom. */
-const LEN = 26;
+const LEN = 38;
 /** The widest a node will fan its children, in radians. */
-const CONE = 1.5;
+const CONE = 1.05;
 /** How much the trunk is allowed to wander, so it doesn't look drawn with a ruler. */
 const SWAY = 0.05;
 

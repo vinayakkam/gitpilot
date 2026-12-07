@@ -109,16 +109,27 @@ export function GraphView() {
   const width = PAD * 2 + tree.width * zoom;
   const height = PAD * 2 + tree.height * zoom;
 
-  /** Branch tips that carry a name: a limb is worth more when you can see what it is. */
+  /**
+   * Names where they point. Two names at the same height on the same side would sit on top of
+   * each other, so each one that would collide is nudged down until it doesn't.
+   */
   const labels = useMemo(() => {
-    const out: { commit: CommitSummary; limb: number }[] = [];
+    const out: { commit: CommitSummary; limb: number; x: number; y: number; left: boolean }[] = [];
+    const takenLeft: number[] = [];
+    const takenRight: number[] = [];
+    const mid = (tree.width * zoom) / 2;
     for (const c of commits ?? []) {
       const place = tree.places.get(c.hash);
       if (!place || c.refs.length === 0) continue;
-      out.push({ commit: c, limb: place.limb });
+      const left = place.x * zoom > mid;
+      const taken = left ? takenLeft : takenRight;
+      let y = PAD + place.y * zoom + 4;
+      while (taken.some((t) => Math.abs(t - y) < 13)) y += 13;
+      taken.push(y);
+      out.push({ commit: c, limb: place.limb, x: PAD + place.x * zoom, y, left });
     }
     return out;
-  }, [commits, tree]);
+  }, [commits, tree, zoom]);
 
   if (error) return <ErrorNotice className="m-3" error={error} />;
   if (!commits) return <Spinner label="Reading the history" />;
@@ -222,15 +233,12 @@ export function GraphView() {
           })}
 
           {/* Names where they point, on the side the limb leans. */}
-          {labels.map(({ commit, limb }) => {
-            const p = at(commit.hash);
-            if (!p) return null;
-            const left = p.x > width / 2;
+          {labels.map(({ commit, limb, x, y, left }) => {
             return (
               <text
                 key={`label-${commit.hash}`}
-                x={left ? p.x - 9 : p.x + 9}
-                y={p.y + 4}
+                x={left ? x - 9 : x + 9}
+                y={y}
                 textAnchor={left ? "end" : "start"}
                 fill={limbColor(limb)}
                 fontSize={11}
