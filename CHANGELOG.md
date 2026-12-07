@@ -34,7 +34,10 @@
 - A computer is allowed no more than a phone: the same permissions, the same asking, the same log.
 
 ### Seeing the shape of the work
-- **Graph is a tree now.** Not parallel lanes with one commit per row — that is what History
+- **Graph is a tree now — and still being worked on.** It is marked WIP in the sidebar and says so
+  at the top of the view: on a history with many branches alive at once the limbs can still cross,
+  and the shape is likely to keep changing between releases.
+- **What it draws.** Not parallel lanes with one commit per row — that is what History
   already is. The first commit is the root, the trunk carries the bulk of the history, and every
   branch leaves it at an angle, thins as it goes, and either ends in a tip with its name on it or
   curves back in at a merge. Limb thickness is how much work hangs off it, so where the effort

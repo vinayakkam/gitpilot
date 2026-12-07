@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, GitMerge, History, Minus, Plus, RotateCcw } from "lucide-react";
+import { Copy, GitMerge, Hammer, History, Minus, Plus, RotateCcw } from "lucide-react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { AppError } from "@/bindings/AppError";
 import type { CommitDetail } from "@/bindings/CommitDetail";
@@ -146,6 +146,13 @@ export function GraphView() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      <div className="flex items-center gap-2 border-b border-border bg-warning-bg px-3 py-1.5 text-sm text-warning">
+        <Hammer size={14} className="shrink-0" aria-hidden />
+        <span>
+          Graph is still being worked on. On a history with many branches alive at once the limbs can still
+          cross, and the shape is likely to keep changing between releases.
+        </span>
+      </div>
       <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-sm text-muted">
         <span>
           {commits.length} commit{commits.length === 1 ? "" : "s"} on {tree.limbCount} branch
