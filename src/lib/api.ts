@@ -40,6 +40,8 @@ import type { RebaseCommit } from "@/bindings/RebaseCommit";
 import type { RebaseStep } from "@/bindings/RebaseStep";
 import type { ResetMode } from "@/bindings/ResetMode";
 import type { BlameResult } from "@/bindings/BlameResult";
+import type { FileTimeline } from "@/bindings/FileTimeline";
+import type { TreeEntry } from "@/bindings/TreeEntry";
 import type { CommitFile } from "@/bindings/CommitFile";
 import type { Tag } from "@/bindings/Tag";
 import type { FileDiff } from "@/bindings/FileDiff";
@@ -133,6 +135,8 @@ export const api = {
   stashPaths: (id: number, message: string, includeUntracked: boolean, paths: string[]) =>
     invoke<void>("stash_paths", { id, message, includeUntracked, paths }),
   fileBlame: (id: number, path: string, rev: string | null) => invoke<BlameResult>("file_blame", { id, path, rev }),
+  fileTimeline: (id: number, path: string, limit: number) => invoke<FileTimeline>("file_timeline", { id, path, limit }),
+  treeList: (id: number, path: string | null) => invoke<TreeEntry[]>("tree_list", { id, path }),
   compareFiles: (id: number, base: string, head: string, threeDot: boolean) => invoke<CommitFile[]>("compare_files", { id, base, head, threeDot }),
   compareFileDiff: (id: number, base: string, head: string, threeDot: boolean, path: string, origPath: string | null) =>
     invoke<FileDiff>("compare_file_diff", { id, base, head, threeDot, path, origPath }),

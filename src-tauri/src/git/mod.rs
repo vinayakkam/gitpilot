@@ -19,6 +19,8 @@ pub mod runner;
 pub mod signing;
 pub mod status;
 pub mod submodules;
+pub mod timeline;
+pub mod tree;
 pub mod validate;
 pub mod worktrees;
 

@@ -116,6 +116,8 @@ pub fn run() {
             commands::history::branch_rebase,
             commands::history::sequence_run,
             commands::history::file_blame,
+            commands::history::file_timeline,
+            commands::changes::tree_list,
             commands::history::compare_files,
             commands::history::compare_file_diff,
             commands::history::conflict_resolve_block,
