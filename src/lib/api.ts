@@ -6,7 +6,11 @@ import type { AiProviderKind } from "@/bindings/AiProviderKind";
 import type { AiSuggestions } from "@/bindings/AiSuggestions";
 import type { AiText } from "@/bindings/AiText";
 import type { AppInfo } from "@/bindings/AppInfo";
+import type { Decision } from "@/bindings/Decision";
+import type { Need } from "@/bindings/Need";
 import type { Pairing } from "@/bindings/Pairing";
+import type { PendingApproval } from "@/bindings/PendingApproval";
+import type { RemoteActivity } from "@/bindings/RemoteActivity";
 import type { RemoteStatus } from "@/bindings/RemoteStatus";
 import type { Area } from "@/bindings/Area";
 import type { Branch } from "@/bindings/Branch";
@@ -248,6 +252,24 @@ export const api = {
   remoteDeviceRemove: (device: string) => invoke<RemoteStatus>("remote_device_remove", { device }),
   /** Checks for waiting commands now instead of at the next pass; returns how many were handled. */
   remotePollNow: () => invoke<number>("remote_poll_now"),
+  /** What each paired device has asked this computer to do, newest first. */
+  remoteActivity: (limit = 100) => invoke<RemoteActivity[]>("remote_activity", { limit }),
+  remoteActivityClear: () => invoke<void>("remote_activity_clear"),
+  /** Commands waiting for a yes or no, for a window that was opened after one was asked. */
+  remoteApprovals: () => invoke<PendingApproval[]>("remote_approvals"),
+  /** Answers one. False when it is no longer waiting: it timed out, or another window answered. */
+  remoteApprovalAnswer: (id: string, decision: Decision) => invoke<boolean>("remote_approval_answer", { id, decision }),
+  /** Turns one kind of command on or off for one device. */
+  remoteDeviceAllow: (device: string, need: Need, allowed: boolean) =>
+    invoke<RemoteStatus>("remote_device_allow", { device, need, allowed }),
+  /** Fires when a device asks for something that needs a yes on this computer. */
+  onRemoteApproval: (cb: (p: PendingApproval) => void): Promise<UnlistenFn> =>
+    listen<PendingApproval>("remote-approval", (ev) => cb(ev.payload)),
+  /** Fires when a waiting question is over -- answered elsewhere, or it timed out. */
+  onRemoteApprovalDone: (cb: (id: string) => void): Promise<UnlistenFn> =>
+    listen<string>("remote-approval-done", (ev) => cb(ev.payload)),
+  /** Fires when a line has been added to the activity log. */
+  onRemoteActivity: (cb: () => void): Promise<UnlistenFn> => listen("remote-activity-added", () => cb()),
 
   // GitHub
   githubAccount: () => invoke<GitHubAccount>("github_account"),

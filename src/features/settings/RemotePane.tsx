@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, Loader2, QrCode, Smartphone, Trash2, Wifi, WifiOff } from "lucide-react";
+import { AlertTriangle, Check, Loader2, QrCode, ShieldOff, Smartphone, Trash2, Wifi, WifiOff, X } from "lucide-react";
 import type { Pairing } from "@/bindings/Pairing";
+import type { Need } from "@/bindings/Need";
+import type { RemoteActivity } from "@/bindings/RemoteActivity";
 import type { RemoteDevice } from "@/bindings/RemoteDevice";
 import type { RemoteStatus } from "@/bindings/RemoteStatus";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog, Dialog } from "@/components/ui/Dialog";
-import { Field, Input, Switch } from "@/components/ui/Field";
+import { Checkbox, Field, Input, Switch } from "@/components/ui/Field";
 import { ErrorNotice } from "@/components/ui/Misc";
 import { Spinner } from "@/components/ui/Spinner";
 import { api } from "@/lib/api";
@@ -150,20 +152,114 @@ function PairDialog({ open, onClose, onPaired }: { open: boolean; onClose: () =>
   );
 }
 
-function DeviceRow({ device, onRemove }: { device: RemoteDevice; onRemove: (d: RemoteDevice) => void }) {
+/** The commands a device has to be allowed, in the order they appear on the row. */
+const PERMISSIONS: { need: Need; label: string; hint: string }[] = [
+  { need: "commit", label: "Commit", hint: "Commit what has been staged" },
+  { need: "pull", label: "Pull", hint: "Pull, which changes the files on this computer" },
+  { need: "push", label: "Push", hint: "Push to a remote, where other people can see it" },
+];
+
+function DeviceRow({
+  device,
+  onRemove,
+  onAllow,
+}: {
+  device: RemoteDevice;
+  onRemove: (d: RemoteDevice) => void;
+  onAllow: (d: RemoteDevice, need: Need, allowed: boolean) => void;
+}) {
+  const allowed = (need: Need) =>
+    need === "commit" ? device.allow.commit : need === "pull" ? device.allow.pull : need === "push" ? device.allow.push : true;
+
   return (
-    <div className="flex items-center gap-3 rounded border border-border px-3 py-2">
-      <Smartphone size={16} className="shrink-0 text-muted" />
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-base">{device.name}</div>
-        <div className="text-sm text-faint">
-          {device.lastSeen ? `Last used ${relativeTime(device.lastSeen)}` : "Waiting for this phone to connect"}
+    <div className="flex flex-col gap-2 rounded border border-border px-3 py-2">
+      <div className="flex items-center gap-3">
+        <Smartphone size={16} className="shrink-0 text-muted" />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-base">{device.name}</div>
+          <div className="text-sm text-faint">
+            {device.lastSeen ? `Last used ${relativeTime(device.lastSeen)}` : "Waiting for this phone to connect"}
+          </div>
         </div>
+        <Button size="sm" variant="ghost" onClick={() => onRemove(device)} aria-label={`Remove ${device.name}`}>
+          <Trash2 size={14} /> Remove
+        </Button>
       </div>
-      <Button size="sm" variant="ghost" onClick={() => onRemove(device)} aria-label={`Remove ${device.name}`}>
-        <Trash2 size={14} /> Remove
-      </Button>
+      <div className="flex flex-wrap items-center gap-4 border-t border-border pt-2 pl-7">
+        <span className="text-sm text-faint">Allowed without asking:</span>
+        {PERMISSIONS.map((p) => (
+          <Checkbox
+            key={p.need}
+            className="text-sm"
+            checked={allowed(p.need)}
+            onChange={(v) => onAllow(device, p.need, v)}
+            label={<span title={p.hint}>{p.label}</span>}
+          />
+        ))}
+      </div>
     </div>
+  );
+}
+
+/** Icon and colour for one outcome. Never colour on its own. */
+function Outcome({ outcome }: { outcome: string }) {
+  if (outcome === "ok") return <Check size={14} className="shrink-0 text-added" aria-label="Done" />;
+  if (outcome === "refused") return <ShieldOff size={14} className="shrink-0 text-muted" aria-label="Refused" />;
+  if (outcome === "limited") return <AlertTriangle size={14} className="shrink-0 text-warning" aria-label="Too many" />;
+  return <X size={14} className="shrink-0 text-removed" aria-label="Failed" />;
+}
+
+function ActivityLog() {
+  const { run } = useStore();
+  const [rows, setRows] = useState<RemoteActivity[] | null>(null);
+
+  const load = useCallback(async () => {
+    setRows(await api.remoteActivity(100).catch(() => []));
+  }, []);
+
+  useEffect(() => {
+    void load();
+    // The loop runs while this pane is open, so the list keeps itself current.
+    const off = api.onRemoteActivity(() => void load());
+    return () => void off.then((stop) => stop());
+  }, [load]);
+
+  if (!rows) return <Spinner size={14} />;
+  if (rows.length === 0) return <p className="text-base text-muted">Nothing yet.</p>;
+
+  return (
+    <>
+      <ul className="flex max-h-72 flex-col gap-1 overflow-auto" aria-label="What your phones did">
+        {rows.map((r) => (
+          <li key={r.id} className="flex items-baseline gap-2 text-base">
+            <Outcome outcome={r.outcome} />
+            <span className="shrink-0 text-faint" title={new Date(r.at * 1000).toLocaleString()}>
+              {relativeTime(r.at)}
+            </span>
+            <span className="shrink-0 text-muted">{r.deviceName}</span>
+            <span className="shrink-0">{r.command}</span>
+            {r.repo && <span className="shrink-0 text-muted">{r.repo}</span>}
+            <span className="truncate text-faint" title={r.message}>
+              {r.message}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() =>
+            void run("Clear the log", async () => {
+              await api.remoteActivityClear();
+              await load();
+            })
+          }
+        >
+          Clear the log
+        </Button>
+      </div>
+    </>
   );
 }
 
@@ -211,6 +307,12 @@ export function RemotePane() {
     }
   };
 
+  const allowDevice = (device: RemoteDevice, need: Need, allowed: boolean) => {
+    void run(allowed ? `Allow ${need}` : `Stop allowing ${need}`, async () =>
+      setStatus(await api.remoteDeviceAllow(device.id, need, allowed)),
+    );
+  };
+
   const devices = status?.devices ?? [];
 
   return (
@@ -252,7 +354,7 @@ export function RemotePane() {
         {devices.length === 0 && <p className="text-base text-muted">No phones yet.</p>}
         <div className="flex flex-col gap-2">
           {devices.map((d) => (
-            <DeviceRow key={d.id} device={d} onRemove={setRemoving} />
+            <DeviceRow key={d.id} device={d} onRemove={setRemoving} onAllow={allowDevice} />
           ))}
         </div>
         <div>
@@ -262,15 +364,23 @@ export function RemotePane() {
         </div>
       </Group>
 
+      <Group
+        title="What your phones did"
+        description="Every command a paired device sent, and what came of it. The command and the repository, never what was in them."
+      >
+        <ActivityLog />
+      </Group>
+
       <Group title="What a phone can do">
         <ul className="flex list-disc flex-col gap-1 pl-5 text-base text-muted">
           <li>See your repositories, what's changed, and recent commits.</li>
           <li>Look at one file's changes. Files that look like keys or .env are never sent.</li>
-          <li>Stage and unstage files, and commit what's staged.</li>
-          <li>Fetch, pull, and push after a confirmation on the phone.</li>
+          <li>Stage and unstage files.</li>
+          <li>Commit, pull and push — each one asked for on this computer the first time.</li>
         </ul>
         <ul className="flex list-disc flex-col gap-1 pl-5 text-base text-muted">
           <li>It can never force push, discard your work, or change these settings.</li>
+          <li>Nobody at the computer to answer means no, never "later".</li>
           <li>Messages are locked with a key that only this computer and the phone have.</li>
           <li>GitPilot has to be running here for any of it to work.</li>
         </ul>

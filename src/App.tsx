@@ -15,6 +15,7 @@ import { Welcome } from "@/features/onboarding/Welcome";
 import { OverviewView } from "@/features/overview/OverviewView";
 import { PullRequestsView } from "@/features/github/PullRequestsView";
 import { CommandPalette } from "@/features/palette/CommandPalette";
+import { RemoteApprovals } from "@/features/remote/RemoteApprovals";
 import { RemotesView } from "@/features/remotes/RemotesView";
 import { RepositoriesView } from "@/features/repositories/RepositoriesView";
 import { SettingsView } from "@/features/settings/SettingsView";
@@ -138,6 +139,7 @@ function Shell() {
       <UpdateDialog />
       <Toaster />
       <TitleTooltips />
+      <RemoteApprovals />
     </div>
   );
 }

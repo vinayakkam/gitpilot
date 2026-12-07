@@ -15,8 +15,10 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::error::{AppError, AppResult, ErrorKind};
-use crate::remote::crypto::{self, Envelope, PairingKey, ReplayGuard};
+use crate::remote::approval::{self, Verdict};
+use crate::remote::crypto::{self, Envelope, PairingKey};
 use crate::remote::dispatch::{self, Command};
+use crate::remote::guard::{Limited, Sentry};
 use crate::remote::relay::{self, RelayClient};
 use crate::secrets::{self, RemotePairing};
 use crate::settings::RemoteDevice;
@@ -122,6 +124,9 @@ pub async fn pair_start(state: &AppState, name: &str) -> AppResult<Pairing> {
             last_seen: None,
             seq_in: 0,
             seq_out: 0,
+            // Reading straight away; everything that writes is asked for the first time it is
+            // used, on this computer, where the user can see what is being asked.
+            allow: Default::default(),
         });
     })?;
 
@@ -192,6 +197,9 @@ pub async fn handle_envelope(state: &AppState, device: &str, body: &str) -> Opti
 ///
 /// Split out so the keychain is read in exactly one place -- and so the tests can drive every
 /// check, every refusal and the sealed answer without putting a test key in anyone's keychain.
+///
+/// In order: a resend is answered from memory, the envelope is checked, the device's budget for
+/// the minute is spent, the user is asked if the command needs it, and only then does any git run.
 pub async fn handle_sealed(
     state: &AppState,
     record: &RemoteDevice,
@@ -200,11 +208,18 @@ pub async fn handle_sealed(
 ) -> Option<String> {
     let device = record.id.as_str();
     let env: Envelope = serde_json::from_str(body).ok()?;
+    let at = now();
 
     let plain = {
-        let mut seen = SEEN.lock().ok()?;
-        let guard = seen.entry(device.to_string()).or_default();
-        crypto::open(key, &env, device, guard, now()).ok()?
+        let mut guards = GUARDS.lock().ok()?;
+        let sentry = guards.entry(device.to_string()).or_insert_with(Sentry::new);
+        // A phone that didn't hear back resends the very same envelope. That is indistinguishable
+        // from a replay, so the answer it already got is kept and handed back: the only way for a
+        // retry to be safe is for the work not to happen again.
+        if let Some(sealed) = sentry.answer_for(&env.nonce, at) {
+            return Some(sealed);
+        }
+        crypto::open(key, &env, device, &mut sentry.replay, at).ok()?
     };
 
     // Accepted: remember the sequence number before doing the work, so a command that crashes
@@ -222,23 +237,110 @@ pub async fn handle_sealed(
         // "Forget this computer" on the phone. Answered here rather than in `dispatch`, because
         // only this knows which device sent it -- so a phone can unpair itself and nothing else.
         // The answer is sealed before the key is thrown away, so the phone still hears back.
+        //
+        // Never rate-limited and never confirmed: it only takes access away.
         Ok(Command::Unpair) => {
             let answer = dispatch::Reply::ok("This computer has forgotten the phone");
             let sealed = serde_json::to_vec(&answer)
                 .ok()
                 .map(|json| crypto::seal(key, &pc_id(device), seq_out, now(), &json))
                 .and_then(|env| serde_json::to_string(&env).ok());
+            note(state, record, "unpair", None, "ok", &answer.message);
             let _ = forget_device(state, device).await;
             return sealed;
         }
-        Ok(cmd) => dispatch::dispatch(state, cmd).await,
+        Ok(cmd) => run_allowed(state, record, cmd).await,
         // A phone on a newer version asking for something this build doesn't have.
-        Err(e) => dispatch::Reply::unknown_command(&e.to_string()),
+        Err(e) => {
+            let reply = dispatch::Reply::unknown_command(&e.to_string());
+            note(state, record, "?", None, "failed", &reply.message);
+            reply
+        }
     };
 
     let json = serde_json::to_vec(&reply).ok()?;
     let sealed = crypto::seal(key, &pc_id(device), seq_out, now(), &json);
-    serde_json::to_string(&sealed).ok()
+    let wire = serde_json::to_string(&sealed).ok()?;
+    if let Ok(mut guards) = GUARDS.lock() {
+        guards
+            .entry(device.to_string())
+            .or_insert_with(Sentry::new)
+            .remember(&env.nonce, at, &wire);
+    }
+    Some(wire)
+}
+
+/// Spends the device's budget, asks the user if it has to, runs the command, and records it.
+async fn run_allowed(state: &AppState, record: &RemoteDevice, cmd: Command) -> dispatch::Reply {
+    let name = cmd.name();
+    let repo = cmd
+        .repo()
+        .and_then(|id| state.db(|c| crate::db::get(c, id)).ok())
+        .map(|r| r.name);
+
+    if let Err(limited) = spend(&record.id, cmd.changes()) {
+        let reply = dispatch::Reply::refused(limited.message());
+        note(
+            state,
+            record,
+            name,
+            repo.as_deref(),
+            "limited",
+            &reply.message,
+        );
+        return reply;
+    }
+
+    if let Verdict::Refused(why) = approval::check(state, record, cmd.need(), repo.clone()).await {
+        let reply = dispatch::Reply::refused(why);
+        note(
+            state,
+            record,
+            name,
+            repo.as_deref(),
+            "refused",
+            &reply.message,
+        );
+        return reply;
+    }
+
+    let reply = dispatch::dispatch(state, cmd).await;
+    note(
+        state,
+        record,
+        name,
+        repo.as_deref(),
+        if reply.ok { "ok" } else { "failed" },
+        &reply.message,
+    );
+    reply
+}
+
+/// Takes one command out of a device's allowance for the minute.
+fn spend(device: &str, changes: bool) -> Result<(), Limited> {
+    let Ok(mut guards) = GUARDS.lock() else {
+        return Ok(()); // A poisoned lock must not become a way to block the user's own phone.
+    };
+    guards
+        .entry(device.to_string())
+        .or_insert_with(Sentry::new)
+        .allow(changes, now())
+}
+
+/// Writes one line of the activity log. Never fails the command it is recording: an unwritable
+/// database is a reason to tell the user later, not to refuse their phone now.
+fn note(
+    state: &AppState,
+    record: &RemoteDevice,
+    command: &str,
+    repo: Option<&str>,
+    outcome: &str,
+    message: &str,
+) {
+    let _ = state.db(|c| {
+        crate::db::remote_activity_add(c, &record.id, &record.name, command, repo, outcome, message)
+    });
+    state.emit("remote-activity-added", ());
 }
 
 /// What one pass of the loop did.
@@ -305,14 +407,14 @@ pub async fn poll_once(state: &AppState) -> Pass {
     pass
 }
 
-/// What has already been heard from each phone, so nothing is accepted twice.
+/// Everything this computer remembers about each paired device while it runs: what it has already
+/// been heard saying, what it has asked for lately, and what it was last told.
 ///
-/// In memory only, and deliberately so: an empty guard is a correct guard, because a message old
-/// enough to predate it is refused by its timestamp. Nothing here has to survive a restart, which
-/// is what makes a pairing impossible to break by losing state.
-static SEEN: once_cell::sync::Lazy<
-    std::sync::Mutex<std::collections::HashMap<String, ReplayGuard>>,
-> = once_cell::sync::Lazy::new(Default::default);
+/// In memory only, and deliberately so: a message old enough to predate it is refused by its
+/// timestamp anyway. Nothing here has to survive a restart, which is what makes a pairing
+/// impossible to break by losing state.
+static GUARDS: once_cell::sync::Lazy<std::sync::Mutex<std::collections::HashMap<String, Sentry>>> =
+    once_cell::sync::Lazy::new(Default::default);
 
 /// Only one listening loop runs at a time, however often Settings turns the feature on.
 ///

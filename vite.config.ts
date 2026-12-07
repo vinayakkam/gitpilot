@@ -27,6 +27,10 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
+    // Only this checkout's own tests. A git worktree under .claude/ is a second copy of the whole
+    // repository, and without this every test in it is collected and run a second time.
+    include: ["src/**/*.{test,spec}.{ts,tsx}", "remote/src/**/*.{test,spec}.{ts,tsx}"],
+    exclude: ["**/node_modules/**", "**/dist/**", "**/dist-remote/**", "**/.claude/**"],
     testTimeout: 20_000,
     css: false,
   },

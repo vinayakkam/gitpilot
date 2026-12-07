@@ -35,6 +35,13 @@ pub fn run() {
             let config = app.path().app_config_dir()?;
             let st = state::AppState::new(data, config)
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+            // So the parts of the backend that act on their own -- the remote-control loop asking
+            // whether a phone may push -- can reach the windows without an `AppHandle` of their own.
+            let handle = app.handle().clone();
+            st.set_notifier(move |event, payload| {
+                use tauri::Emitter;
+                let _ = handle.emit(event, payload);
+            });
             app.manage(st);
             // Only if the user already turned remote control on; it stops itself when turned off.
             commands::remote::start_if_enabled(&app.handle().clone());
@@ -123,6 +130,11 @@ pub fn run() {
             commands::remote::remote_pair_start,
             commands::remote::remote_device_remove,
             commands::remote::remote_poll_now,
+            commands::remote::remote_activity,
+            commands::remote::remote_activity_clear,
+            commands::remote::remote_approvals,
+            commands::remote::remote_approval_answer,
+            commands::remote::remote_device_allow,
             commands::tools::editor_list,
             commands::tools::editor_open,
             commands::tools::terminal_open,

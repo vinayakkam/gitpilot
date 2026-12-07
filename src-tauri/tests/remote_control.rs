@@ -12,6 +12,7 @@ use gitpilot_lib::git::locate::locate_git;
 use gitpilot_lib::git::repo::{self, Repo};
 use gitpilot_lib::git::status::Area;
 use gitpilot_lib::git::Git;
+use gitpilot_lib::remote::approval::{self, Decision, Need, PendingApproval};
 use gitpilot_lib::remote::crypto::{self, PairingKey, ReplayGuard};
 use gitpilot_lib::remote::dispatch::{dispatch, Command, Reply};
 use gitpilot_lib::remote::service;
@@ -345,6 +346,8 @@ fn pair(state: &AppState, name: &str) -> (RemoteDevice, PairingKey) {
         last_seen: None,
         seq_in: 0,
         seq_out: 0,
+        // As `pair_start` leaves it: reading allowed, everything that writes still to be asked.
+        allow: Default::default(),
     };
     let record = device.clone();
     state
@@ -354,6 +357,20 @@ fn pair(state: &AppState, name: &str) -> (RemoteDevice, PairingKey) {
         })
         .unwrap();
     (device, key)
+}
+
+/// Grants one kind of command, as "Always allow" in the dialog would, and hands back the record
+/// the listening loop would read next.
+fn allow(state: &AppState, device: &RemoteDevice, need: Need) -> RemoteDevice {
+    let id = device.id.clone();
+    state
+        .update_settings(|s| {
+            if let Some(d) = s.remote.devices.iter_mut().find(|d| d.id == id) {
+                need.grant(&mut d.allow);
+            }
+        })
+        .unwrap();
+    seen_device(state, &device.id).unwrap()
 }
 
 /// What the phone puts on the relay.
@@ -414,6 +431,8 @@ async fn a_replayed_command_is_ignored_and_the_work_never_happens_twice() {
     // The dangerous case: someone who recorded a commit off the relay posts it again.
     let (_w, _h, state, id, root) = app().await;
     let (device, key) = pair(&state, "Pixel");
+    // Committing is already allowed here: what is under test is the resend, not the question.
+    let device = allow(&state, &device, Need::Commit);
     let now = service::now();
     write(&root, "notes.txt", "from the phone\n");
     dispatch(
@@ -439,7 +458,9 @@ async fn a_replayed_command_is_ignored_and_the_work_never_happens_twice() {
     let replayed = service::handle_sealed(&state, &device, &key, &wire).await;
 
     assert!(first.is_some());
-    assert!(replayed.is_none(), "a replay was answered");
+    // The identical envelope gets the identical answer back, rather than the work happening a
+    // second time. That is what makes it safe for a phone that heard nothing to simply resend.
+    assert_eq!(replayed, first, "a resend was not answered from memory");
     let g = git();
     let r = Repo {
         git: &g,
@@ -685,4 +706,299 @@ async fn forget_this_computer_is_answered_before_the_key_is_thrown_away() {
             .contains("forgotten"),
         "{reply}"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// What a device is allowed to do (0.8.0).
+//
+// A paired device can read as much as it likes. Anything that writes -- commit, pull, push -- is
+// put to the person at the computer the first time, and refused if nobody says yes. Everything a
+// device does is written down, and nothing can be asked for faster than a person could want it.
+// ---------------------------------------------------------------------------------------------
+
+/// Answers the first question that appears, the way the user would.
+///
+/// Polls rather than waits on an event, because the question is raised by the command we are
+/// running at the same time; both futures hold the same `&AppState`.
+async fn answer_the_question(state: &AppState, decision: Decision) -> PendingApproval {
+    for _ in 0..400 {
+        if let Some(asked) = state.approvals_pending().first().cloned() {
+            assert!(state.approval_answer(&asked.id, decision));
+            return asked;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    panic!("nothing was ever asked on the computer");
+}
+
+/// Stages a file so there is something to commit, and returns the sealed commit command.
+async fn ready_to_commit(
+    state: &AppState,
+    id: i64,
+    root: &Path,
+    device: &RemoteDevice,
+    key: &PairingKey,
+    seq: u64,
+) -> String {
+    write(root, &format!("notes-{seq}.txt"), "from the phone\n");
+    dispatch(
+        state,
+        Command::Stage {
+            repo: id,
+            paths: vec![format!("notes-{seq}.txt")],
+        },
+    )
+    .await;
+    command_wire(
+        key,
+        &device.id,
+        seq,
+        service::now(),
+        &Command::Commit {
+            repo: id,
+            message: format!("Commit {seq} from the phone"),
+        },
+    )
+}
+
+#[tokio::test]
+async fn a_commit_from_a_phone_is_put_to_the_person_at_the_computer() {
+    let (_w, _h, state, id, root) = app().await;
+    let (device, key) = pair(&state, "Pixel");
+    let wire = ready_to_commit(&state, id, &root, &device, &key, 1).await;
+
+    let (answer, asked) = tokio::join!(
+        service::handle_sealed(&state, &device, &key, &wire),
+        answer_the_question(&state, Decision::Once),
+    );
+
+    // The question names the device, what it wants and which repository -- enough to decide
+    // without going and looking.
+    assert_eq!(asked.device_name, "Pixel");
+    assert_eq!(asked.need, Need::Commit);
+    assert_eq!(asked.repo.as_deref(), Some("test-repo"));
+    assert!(asked.asking.contains("Pixel"), "{}", asked.asking);
+    assert!(asked.asking.contains("commit"), "{}", asked.asking);
+
+    let reply = phone_reads(&key, &device.id, &answer.expect("an answer"));
+    assert_eq!(reply["ok"].as_bool(), Some(true), "{reply}");
+    // "Allow once" does not tick anything: the next commit asks again.
+    assert!(!seen_device(&state, &device.id).unwrap().allow.commit);
+}
+
+#[tokio::test]
+async fn always_allow_means_it_is_asked_once_and_not_again() {
+    let (_w, _h, state, id, root) = app().await;
+    let (device, key) = pair(&state, "Pixel");
+
+    let first = ready_to_commit(&state, id, &root, &device, &key, 1).await;
+    let (answered, _) = tokio::join!(
+        service::handle_sealed(&state, &device, &key, &first),
+        answer_the_question(&state, Decision::Always),
+    );
+    assert_eq!(
+        phone_reads(&key, &device.id, &answered.unwrap())["ok"].as_bool(),
+        Some(true)
+    );
+    assert!(seen_device(&state, &device.id).unwrap().allow.commit);
+
+    // The record the loop uses is re-read from settings each pass, so the second commit carries
+    // the permission the user just gave -- and nothing is asked.
+    let record = seen_device(&state, &device.id).unwrap();
+    let second = ready_to_commit(&state, id, &root, &record, &key, 2).await;
+    let reply = service::handle_sealed(&state, &record, &key, &second).await;
+
+    assert!(state.approvals_pending().is_empty(), "it asked again");
+    assert_eq!(
+        phone_reads(&key, &device.id, &reply.unwrap())["ok"].as_bool(),
+        Some(true)
+    );
+}
+
+#[tokio::test]
+async fn saying_no_on_the_computer_stops_the_command() {
+    let (_w, _h, state, id, root) = app().await;
+    let (device, key) = pair(&state, "Pixel");
+    let wire = ready_to_commit(&state, id, &root, &device, &key, 1).await;
+
+    let (answer, _) = tokio::join!(
+        service::handle_sealed(&state, &device, &key, &wire),
+        answer_the_question(&state, Decision::Refuse),
+    );
+
+    let reply = phone_reads(
+        &key,
+        &device.id,
+        &answer.expect("a refusal is still answered"),
+    );
+    assert_eq!(reply["ok"].as_bool(), Some(false));
+    assert_eq!(reply["kind"].as_str(), Some("permissionDenied"));
+    // And it really didn't happen: the file is still staged, not committed.
+    let g = git();
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+    assert!(!r.status().await.unwrap().files.is_empty());
+}
+
+#[tokio::test]
+async fn nobody_at_the_computer_means_no() {
+    // The feature must not quietly do something an hour later because the user walked past.
+    let (_w, _h, state, _id, _root) = app().await;
+    let (device, _key) = pair(&state, "Pixel");
+
+    let verdict = approval::check_within(
+        &state,
+        &device,
+        Need::Push,
+        Some("test-repo".to_string()),
+        std::time::Duration::from_millis(30),
+    )
+    .await;
+
+    match verdict {
+        approval::Verdict::Refused(why) => {
+            assert!(why.contains("Nobody confirmed"), "{why}");
+            assert!(why.contains("Remote control"), "{why}");
+        }
+        other => panic!("a command ran with nobody to allow it: {other:?}"),
+    }
+    // And the question is not left lying around for the next person to answer by accident.
+    assert!(state.approvals_pending().is_empty());
+}
+
+#[tokio::test]
+async fn reading_is_never_put_to_the_user() {
+    let (_w, _h, state, id, _root) = app().await;
+    let (device, key) = pair(&state, "Pixel");
+
+    for (seq, cmd) in [
+        (1, Command::List),
+        (2, Command::Open { repo: id }),
+        (
+            3,
+            Command::Diff {
+                repo: id,
+                path: "README.md".to_string(),
+                area: Area::Unstaged,
+            },
+        ),
+    ] {
+        let wire = command_wire(&key, &device.id, seq, service::now(), &cmd);
+        assert!(
+            service::handle_sealed(&state, &device, &key, &wire)
+                .await
+                .is_some(),
+            "{} was not answered",
+            cmd.name()
+        );
+        assert!(
+            state.approvals_pending().is_empty(),
+            "{} asked for permission",
+            cmd.name()
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_device_cannot_keep_this_computer_busy() {
+    // A stuck button, or a stolen key: a device gets a budget per minute, and the commands that
+    // write get a smaller one.
+    let (_w, _h, state, id, root) = app().await;
+    let (device, key) = pair(&state, "Pixel");
+    write(&root, "notes.txt", "x\n");
+    let now = service::now();
+
+    let mut refusals = 0;
+    for seq in 1..=(gitpilot_lib::remote::guard::MAX_CHANGES_PER_MINUTE as u64 + 3) {
+        let wire = command_wire(
+            &key,
+            &device.id,
+            seq,
+            now,
+            &Command::Stage {
+                repo: id,
+                paths: vec!["notes.txt".into()],
+            },
+        );
+        let reply = phone_reads(
+            &key,
+            &device.id,
+            &service::handle_sealed(&state, &device, &key, &wire)
+                .await
+                .expect("every command is answered, refused or not"),
+        );
+        if reply["kind"].as_str() == Some("permissionDenied") {
+            refusals += 1;
+            assert!(
+                reply["message"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains("Too many"),
+                "{reply}"
+            );
+        }
+    }
+
+    assert_eq!(refusals, 3, "the limit let too much through");
+}
+
+#[tokio::test]
+async fn what_a_device_did_is_written_down() {
+    let (_w, _h, state, id, root) = app().await;
+    let (device, key) = pair(&state, "Pixel");
+    write(&root, "notes.txt", "x\n");
+
+    for (seq, cmd) in [
+        (1, Command::List),
+        (
+            2,
+            Command::Stage {
+                repo: id,
+                paths: vec!["notes.txt".into()],
+            },
+        ),
+    ] {
+        let wire = command_wire(&key, &device.id, seq, service::now(), &cmd);
+        service::handle_sealed(&state, &device, &key, &wire).await;
+    }
+
+    let log = state
+        .db(|c| gitpilot_lib::db::remote_activity_list(c, 20))
+        .unwrap();
+
+    assert_eq!(log.len(), 2);
+    assert_eq!(log[0].command, "stage");
+    assert_eq!(log[0].device_name, "Pixel");
+    assert_eq!(log[0].repo.as_deref(), Some("test-repo"));
+    assert_eq!(log[0].outcome, "ok");
+    assert_eq!(log[1].command, "list");
+    // The log says what happened, never what was in it.
+    let all = format!("{log:?}");
+    assert!(
+        !all.contains("notes.txt"),
+        "the log kept a file path: {all}"
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_is_written_down_too() {
+    let (_w, _h, state, id, root) = app().await;
+    let (device, key) = pair(&state, "Pixel");
+    let wire = ready_to_commit(&state, id, &root, &device, &key, 1).await;
+
+    let _ = tokio::join!(
+        service::handle_sealed(&state, &device, &key, &wire),
+        answer_the_question(&state, Decision::Refuse),
+    );
+
+    let log = state
+        .db(|c| gitpilot_lib::db::remote_activity_list(c, 20))
+        .unwrap();
+    let commit = log
+        .iter()
+        .find(|e| e.command == "commit")
+        .expect("the commit");
+    assert_eq!(commit.outcome, "refused");
 }

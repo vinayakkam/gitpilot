@@ -70,3 +70,62 @@ pub fn start_if_enabled(app: &AppHandle) {
         }
     }
 }
+
+/// Everything a device has asked this computer to do, newest first. Shown in Settings so the user
+/// can see what happened while they weren't there.
+#[tauri::command]
+pub async fn remote_activity(
+    state: State<'_, AppState>,
+    limit: u32,
+) -> AppResult<Vec<crate::db::RemoteActivity>> {
+    state.db(|c| crate::db::remote_activity_list(c, limit))
+}
+
+#[tauri::command]
+pub async fn remote_activity_clear(state: State<'_, AppState>) -> AppResult<()> {
+    state.db(crate::db::remote_activity_clear)
+}
+
+/// Commands still waiting for a yes or no, for a window that has just been opened.
+#[tauri::command]
+pub async fn remote_approvals(
+    state: State<'_, AppState>,
+) -> AppResult<Vec<crate::remote::approval::PendingApproval>> {
+    Ok(state.approvals_pending())
+}
+
+/// Answers one waiting command. False when it is no longer waiting: it timed out, or another
+/// window answered it first.
+#[tauri::command]
+pub async fn remote_approval_answer(
+    state: State<'_, AppState>,
+    id: String,
+    decision: crate::remote::approval::Decision,
+) -> AppResult<bool> {
+    Ok(state.approval_answer(&id, decision))
+}
+
+/// Turns one kind of command on or off for one device, from the Settings list.
+#[tauri::command]
+pub async fn remote_device_allow(
+    state: State<'_, AppState>,
+    device: String,
+    need: crate::remote::approval::Need,
+    allowed: bool,
+) -> AppResult<RemoteStatus> {
+    state.update_settings(|s| {
+        if let Some(d) = s.remote.devices.iter_mut().find(|d| d.id == device) {
+            if allowed {
+                need.grant(&mut d.allow);
+            } else {
+                match need {
+                    crate::remote::approval::Need::Nothing => {}
+                    crate::remote::approval::Need::Commit => d.allow.commit = false,
+                    crate::remote::approval::Need::Pull => d.allow.pull = false,
+                    crate::remote::approval::Need::Push => d.allow.push = false,
+                }
+            }
+        }
+    })?;
+    Ok(service::status(&state).await)
+}

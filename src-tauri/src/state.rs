@@ -25,6 +25,23 @@ pub struct AppState {
     window_watches: Mutex<HashMap<String, Vec<i64>>>,
     /// The GitHub token for git over HTTPS, read from the keychain once (outer `None` = not read yet).
     github_token: Mutex<Option<Option<String>>>,
+    /// How to tell the windows that something happened, for the parts of the backend that act on
+    /// their own -- the remote-control loop -- rather than answering a command.
+    ///
+    /// A closure rather than an `AppHandle` so this module, and everything that only needs the
+    /// state, stays clear of Tauri: naming an `AppHandle` here would make every integration test
+    /// binary link the webview runtime. Unset in tests, where emitting an event is simply nothing.
+    notify: std::sync::OnceLock<Notifier>,
+    /// Remote-control commands waiting for a yes or no on this computer, by request id.
+    approvals: Mutex<HashMap<String, Approval>>,
+}
+
+type Notifier = Box<dyn Fn(&str, serde_json::Value) + Send + Sync>;
+
+/// One question on the computer's screen, and the way back to the command that is waiting.
+struct Approval {
+    pending: crate::remote::approval::PendingApproval,
+    answer: tokio::sync::oneshot::Sender<crate::remote::approval::Decision>,
 }
 
 impl AppState {
@@ -45,6 +62,8 @@ impl AppState {
             github_device: Mutex::new(None),
             window_watches: Mutex::new(HashMap::new()),
             github_token: Mutex::new(None),
+            notify: std::sync::OnceLock::new(),
+            approvals: Mutex::new(HashMap::new()),
         })
     }
 
@@ -60,6 +79,68 @@ impl AppState {
         if let Ok(mut t) = self.github_token.lock() {
             *t = None;
         }
+    }
+
+    /// Says how to reach the windows. Called once, at startup.
+    pub fn set_notifier(&self, f: impl Fn(&str, serde_json::Value) + Send + Sync + 'static) {
+        let _ = self.notify.set(Box::new(f));
+    }
+
+    /// Tells every window about something that happened without them asking. Does nothing before
+    /// startup has set that up, and nothing in tests.
+    pub fn emit<P: serde::Serialize>(&self, event: &str, payload: P) {
+        if let Some(notify) = self.notify.get() {
+            if let Ok(json) = serde_json::to_value(payload) {
+                notify(event, json);
+            }
+        }
+    }
+
+    /// Puts a question on the computer and hands back the way its answer will arrive.
+    pub fn approval_ask(
+        &self,
+        pending: crate::remote::approval::PendingApproval,
+    ) -> tokio::sync::oneshot::Receiver<crate::remote::approval::Decision> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if let Ok(mut map) = self.approvals.lock() {
+            map.insert(
+                pending.id.clone(),
+                Approval {
+                    pending,
+                    answer: tx,
+                },
+            );
+        }
+        rx
+    }
+
+    /// Answers one question. False when it is no longer waiting -- it timed out, or was answered
+    /// in another window first.
+    pub fn approval_answer(&self, id: &str, decision: crate::remote::approval::Decision) -> bool {
+        let Ok(mut map) = self.approvals.lock() else {
+            return false;
+        };
+        match map.remove(id) {
+            Some(approval) => approval.answer.send(decision).is_ok(),
+            None => false,
+        }
+    }
+
+    /// Drops a question nobody answered.
+    pub fn approval_withdraw(&self, id: &str) {
+        if let Ok(mut map) = self.approvals.lock() {
+            map.remove(id);
+        }
+    }
+
+    /// Everything still waiting, so a window that has just opened can show it.
+    pub fn approvals_pending(&self) -> Vec<crate::remote::approval::PendingApproval> {
+        let Ok(map) = self.approvals.lock() else {
+            return Vec::new();
+        };
+        let mut out: Vec<_> = map.values().map(|a| a.pending.clone()).collect();
+        out.sort_by_key(|p| p.asked_at);
+        out
     }
 
     pub fn db<T>(&self, f: impl FnOnce(&Connection) -> AppResult<T>) -> AppResult<T> {

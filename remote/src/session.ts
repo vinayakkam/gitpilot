@@ -52,6 +52,16 @@ export type RemoteDetail = RemoteRepo & { files: RemoteFile[]; commits: RemoteCo
 
 const ANSWER_TIMEOUT_MS = 45_000;
 const POLL_EVERY_MS = 1_000;
+/**
+ * How long to wait for an answer before sending the very same envelope again.
+ *
+ * The relay holds nothing on disk, so a command -- or its answer -- can be lost: it restarts, or
+ * the channel went idle while the computer was asleep. Resending is safe because the computer
+ * keeps the answer it already gave for a few minutes and hands that back, rather than committing
+ * or pushing a second time. Only an identical envelope gets that treatment, which is why this
+ * reuses the one already sealed instead of making a new one.
+ */
+const RESEND_AFTER_MS = 15_000;
 /** The computer polls every 3 s in use and every 15 s idle, so this is comfortably "just now". */
 export const ONLINE_WITHIN_SECONDS = 40;
 
@@ -156,6 +166,7 @@ export class Relay {
     if (!sent.ok) throw new Error("The relay refused that. Try again in a moment.");
 
     const until = Date.now() + ANSWER_TIMEOUT_MS;
+    let resendAt = Date.now() + RESEND_AFTER_MS;
     while (Date.now() < until) {
       await new Promise((r) => setTimeout(r, POLL_EVERY_MS));
       for (const answer of await this.takeAnswers().catch(() => [])) {
@@ -165,6 +176,11 @@ export class Relay {
         } catch {
           // Someone else's message, a replay, or a stale one: ignore it and keep waiting.
         }
+      }
+      if (Date.now() >= resendAt) {
+        resendAt = Date.now() + RESEND_AFTER_MS;
+        const again = await post();
+        if (again?.status === 404 && (await this.claim())) await post();
       }
     }
     throw new Error("GitPilot didn't answer. Is it running on that computer?");
