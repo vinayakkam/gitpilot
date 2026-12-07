@@ -24,6 +24,8 @@ interface Ctx {
   dialogOpen: boolean;
   setDialogOpen: (v: boolean) => void;
   checkNow: (opts?: { silent?: boolean }) => Promise<void>;
+  /** Stops offering this one version. The next release asks again. */
+  skip: () => Promise<void>;
   install: () => Promise<void>;
   restart: () => Promise<void>;
 }
@@ -50,7 +52,7 @@ function friendly(e: unknown, fallback: string): AppError {
 }
 
 export function UpdateProvider({ children }: { children: ReactNode }) {
-  const { settings, notify } = useStore();
+  const { settings, notify, saveSettings } = useStore();
   const [phase, setPhase] = useState<UpdatePhase>({ kind: "idle" });
   const [support, setSupport] = useState<UpdateSupport | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -76,7 +78,11 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         }
         if (update) {
           setPhase({ kind: "available", update });
-          if (silent) notify({ tone: "info", title: `GitPilot ${update.version} is available`, body: "Open the update notice in the sidebar to see what's new." });
+          // A version the user said no to is still shown in Settings, but it never interrupts
+          // them again. Asking for it by hand overrides that: they came looking.
+          const skipped = silent && update.version === settings?.skippedUpdate;
+          if (skipped) setPhase({ kind: "idle" });
+          else if (silent) notify({ tone: "info", title: `GitPilot ${update.version} is available`, body: "Open the update notice in the sidebar to see what's new." });
           else setDialogOpen(true);
         } else {
           setPhase({ kind: "upToDate", at: Date.now() });
@@ -90,8 +96,18 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         busy.current = false;
       }
     },
-    [notify, support],
+    [notify, support, settings?.skippedUpdate],
   );
+
+  const skip = useCallback(async () => {
+    if (phase.kind !== "available" && phase.kind !== "error") return;
+    const version = phase.update?.version;
+    if (!version) return;
+    await saveSettings({ skippedUpdate: version });
+    setDialogOpen(false);
+    setPhase({ kind: "idle" });
+    notify({ tone: "info", title: `Staying on this version`, body: `GitPilot won't offer ${version} again. You can install it from Settings whenever you like.` });
+  }, [phase, saveSettings, notify]);
 
   // Background check shortly after startup, at most once a day.
   useEffect(() => {
@@ -148,7 +164,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <UpdateCtx.Provider value={{ phase, support, dialogOpen, setDialogOpen, checkNow, install, restart }}>
+    <UpdateCtx.Provider value={{ phase, support, dialogOpen, setDialogOpen, checkNow, skip, install, restart }}>
       {children}
     </UpdateCtx.Provider>
   );

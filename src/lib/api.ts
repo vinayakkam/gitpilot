@@ -41,6 +41,7 @@ import type { RebaseStep } from "@/bindings/RebaseStep";
 import type { ResetMode } from "@/bindings/ResetMode";
 import type { BlameResult } from "@/bindings/BlameResult";
 import type { FileTimeline } from "@/bindings/FileTimeline";
+import type { FileAttribution } from "@/bindings/FileAttribution";
 import type { TreeEntry } from "@/bindings/TreeEntry";
 import type { CommitFile } from "@/bindings/CommitFile";
 import type { Tag } from "@/bindings/Tag";
@@ -82,6 +83,7 @@ import type { ReviewEvent } from "@/bindings/ReviewEvent";
 import type { ReflogEntry } from "@/bindings/ReflogEntry";
 import type { UpdateProgress } from "@/bindings/UpdateProgress";
 import type { UpdateSupport } from "@/bindings/UpdateSupport";
+import type { PastRelease } from "@/bindings/PastRelease";
 import type { Worktree } from "@/bindings/Worktree";
 
 export const api = {
@@ -93,6 +95,7 @@ export const api = {
   secretSet: (provider: AiProviderKind, key: string) => invoke<KeyStatus>("secret_set", { provider, key }),
   secretClear: (provider: AiProviderKind) => invoke<KeyStatus>("secret_clear", { provider }),
   updateSupport: () => invoke<UpdateSupport>("update_support"),
+  updateVersions: () => invoke<PastRelease[]>("update_versions"),
   updateInstallPacman: (onProgress: (p: UpdateProgress) => void) => {
     const ch = new Channel<UpdateProgress>();
     ch.onmessage = onProgress;
@@ -136,6 +139,7 @@ export const api = {
     invoke<void>("stash_paths", { id, message, includeUntracked, paths }),
   fileBlame: (id: number, path: string, rev: string | null) => invoke<BlameResult>("file_blame", { id, path, rev }),
   fileTimeline: (id: number, path: string, limit: number) => invoke<FileTimeline>("file_timeline", { id, path, limit }),
+  fileAttribution: (id: number, path: string) => invoke<FileAttribution>("file_attribution", { id, path }),
   treeList: (id: number, path: string | null) => invoke<TreeEntry[]>("tree_list", { id, path }),
   compareFiles: (id: number, base: string, head: string, threeDot: boolean) => invoke<CommitFile[]>("compare_files", { id, base, head, threeDot }),
   compareFileDiff: (id: number, base: string, head: string, threeDot: boolean, path: string, origPath: string | null) =>

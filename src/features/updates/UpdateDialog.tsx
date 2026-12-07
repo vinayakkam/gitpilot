@@ -16,7 +16,7 @@ function mb(n: number) {
 
 export function UpdateDialog() {
   const { info } = useStore();
-  const { phase, support, dialogOpen, setDialogOpen, install, restart } = useUpdates();
+  const { phase, support, dialogOpen, setDialogOpen, install, restart, skip } = useUpdates();
   const update = "update" in phase ? phase.update : undefined;
   const working = phase.kind === "downloading" || phase.kind === "installing";
   const canInstall = support?.canInstall ?? false;
@@ -48,6 +48,9 @@ export function UpdateDialog() {
           </>
         ) : canInstall ? (
           <>
+            <Button variant="ghost" onClick={() => void skip()} disabled={working} title={`Stay on ${info?.version ?? "this version"}. The next release will still be offered.`}>
+              Stay on this version
+            </Button>
             <Button onClick={() => setDialogOpen(false)} disabled={working}>
               Not now
             </Button>

@@ -4,10 +4,10 @@
 
 - **Phase:** 6 — reliability and refinement (implemented on Linux and Windows; Windows verified by the user)
 - **Overall:** core Git workflow, branches, remotes, sync, AI provider integration, Claude Code integration and settings are implemented and verified on Linux against real repositories. Linux packages (deb, AppImage) build and launch.
-- **Current working area:** 0.8.0 — remote control hardened and tested, control between computers, Files, the per-file timeline and Graph (session 16), on branch `release/0.8.0`
+- **Current working area:** 0.8.0 — after the first pass was reviewed: per-device switches, a Graph that is a tree, an attribution check, earlier versions, editor detection, file icons and token burner mode (session 16), on branch `fix/0.8.0-polish`
 - **Most recently completed:** v0.8.0 (session 16) — remote control that asks before it changes anything (per-command permissions, a 30 s wait, rate limits, an activity log, a written threat model), remote control between two computers, a file explorer with Open in editor, every file's evolution across commits, a zoomable commit graph, and Antigravity detection. Before that: v0.7.3 (session 15d) — a faster repository list and a redesigned phone app. Before that: v0.7.2 (session 15) — the phone app's endless refresh loop (a new Relay was built every time the computer's name was recorded, resetting and refetching for ever), taps dropped during a background refresh, and Forget on the phone now unpairing it on the computer too. Before that: v0.7.1 (session 15) — pairing that survives a restart (channel derived from the key), several computers in one phone app, a green dot for whether GitPilot is running, and a roomier, self-refreshing phone UI. Before that: v0.7.0 (session 15) — remote control from a paired phone: sealed envelopes over a relay the user owns, QR pairing with no account or token, nine allowed commands onto the app's own functions, Settings → Remote control, and an installable phone app at olittechnologies.co.in/remote/. **Paired and driven from a real phone by the user.** Before that: v0.6.1 (session 14) — fun mode rebuilt: animated, themed scenes that wait for the real result and play a failure (rope snaps, car rolls back and the pusher falls, dog trips, stamp smudges FAILED); heavy push car; thrown ball with a dog that runs. Before that: v0.6.0 (session 13, released) — pull request line comments, suggested changes, replies, ready for review, reviewers, labels, re-run failed checks; background fetch password notice and desktop notifications; small UI overhaul; fun mode. Before that: v0.5.1 (session 12, not released) — auto-fetch every minute by default (15 s and 30 s options), pull request check/review notices, line comments on the PR diff, all PR comments (paged), File or folder in advanced search, one Recover list with backups, focus back after dialogs, keyboard tests. Before that: v0.5.0 (session 11, merged to main as PR #5) — Arch in-app updates through pacman, pull request review + merge, issues, GitHub sign-in for HTTPS git, Recover (reflog), history content search, auto-fetch, editors/terminal/merge tool, beginner tips, large-repo speed, accessibility pass. Before that: v0.4.5 (session 10) — multiple windows, worktrees, submodules, Git LFS, commit signing + Verified, OpenCode in the Assistant; checks gate the installer builds. Before that: v0.4.2 (session 9, released as `v0.4.2`) — GitHub sign-in, clone from your repository list, pull requests (list with checks, create, check out), AI explain, AI pull request descriptions, AI conflict help. Before that: v0.4.0 — Batches A–C: everyday Git (amend, undo, tags, stash selected files, discard hunks/lines, auto-refresh), understanding code (blame, commit graph, compare any refs, image previews), conflicts and history (conflict resolver, edit commits, reset with backups) (session 8). Before that: v0.3.1 — readable update notes, Add to .gitignore (session 7)
 - **Windows:** verified by the user on a real Windows machine (2026-10-21, all features working); this environment still can't build for Windows
-- **Immediate next task:** after 0.8.0 is released, update the PKGBUILD checksum from the released .deb, and do the hands-on remote-control checks only the user can do (Known issues #15 and #17: a real phone against 0.8.0's asking, two real computers paired, the relay restarted overnight, the phone app installed to the home screen).
+- **Immediate next task:** after 0.8.0 is released, update the PKGBUILD checksum from the released .deb, and do the hands-on checks only the user can do (Known issues #15 and #17: a real phone against the new switches, two real computers paired, the relay restarted overnight, Files/Graph/Who wrote it opened in the real app).
 
 ## Feature tracker
 
@@ -73,9 +73,38 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
 - [x] File change tracker, 0.8.0: `git/timeline.rs` — every commit that touched a file with the name it had then, `--follow` across renames, +/- counts, binary handled (6 unit + 2 integration tests); `FileHistoryPanel` shows the diff for the selected commit. No page offset, because git's `--follow` ignores `--skip`
 - [x] Repository visualization, 0.8.0: `GraphView` draws every commit as a dot on its lane from the existing `layoutGraph`, windowed rendering (only the visible rows plus a margin), five zoom steps, refs on the row, and a detail panel per commit (4 component tests, axe clean)
 - [x] Antigravity, 0.8.0: detected from PATH (`antigravity`, `antigravity-ide`, `agy-ide`) and the usual Windows install directories, `--goto file:line` like the rest of the VS Code family; `agy` deliberately not probed (that is the separate CLI agent)
+- [x] Per-device permissions, 0.8.0: seven switches per device (`RemoteAllow`), the four that cannot lose work on by default and the three that can off; off-and-cannot-ask is refused on the spot (`Need::asks`). 5 unit + 1 integration test
+- [x] Graph as a tree, 0.8.0: `src/lib/tree.ts` lays the first-parent DAG out as a real tree -- weighted angle shares, thickness from subtree size, merges drawn as the limb curving back in, a hash-derived wobble so the same repository always draws the same way, and a guard so a duplicate or a loop in the input cannot hang it (10 unit tests). `GraphView` draws it (4 component tests)
+- [x] File-format icons, 0.8.0: `src/lib/fileIcon.ts` (4 unit tests) and `components/ui/FileGlyph`; family colours as new tokens in `tokens.css`
+- [x] Attribution check, 0.8.0: `git/attribution.rs` reads the commits behind a file's lines for agent trailers, bot addresses and product author names (8 unit + 2 integration tests); "Who wrote it" in Files (2 component tests)
+- [x] Editor detection, 0.8.0: JetBrains Toolbox and versioned install folders found through a one-segment `*` in Windows paths, plus Windsurf, Trae, VS Code Insiders, CLion, GoLand, PhpStorm, RubyMine, Rider, Android Studio, Notepad++, Emacs and Geany. An ignored test prints what the machine has
+- [x] Earlier versions and skipping an update, 0.8.0: `updates::past_releases` picks the asset that matches the install kind (4 unit tests); `settings.skippedUpdate` stops one version being offered again (4 component tests)
+- [x] Token burner mode, 0.8.0: types the last commit's added lines out with a cursor and a token counter. Off by default. Kashish thought this is fun
 - [~] Documentation and release preparation (README, CLAUDE.md, INSTALL.md, CHANGELOG, this file; CI builds installers and releases on tags; update packages are signed, installers are not — no code-signing certificate)
 
 ## Work log
+
+### Session 16b — 2026-12-08 (v0.8.0 again, branch `fix/0.8.0-polish`)
+- The user looked at the first 0.8.0 and sent it back: the release on GitHub held nothing but
+  generated notes, Files and Graph looked bad, Graph was "the same as history", the editor
+  dropdown missed editors that are installed, and remote control needed per-device permissions
+  because its whole point is not being at the desk. The v0.8.0 tag and release were deleted and
+  the work redone before re-releasing.
+- **Graph**, twice. First the lanes were turned on their side (time left to right); the user said
+  it was still a list. So `src/lib/tree.ts`: the first-parent DAG laid out as a real tree, each
+  commit sharing out the angle it has by subtree weight, thickness from weight, merges drawn as
+  the limb curving back in. Not a lane chart in any direction.
+- **Per-device switches** (`RemoteAllow` seven fields, `Need` seven variants). Off-and-cannot-ask
+  refuses immediately rather than waiting 30 s for a dialog nobody is there to answer.
+- **Editors**: Windows locations may carry one `*` segment, which is what it takes to find
+  JetBrains Toolbox and versioned install folders; twelve more editors recognised.
+- **Attribution** (`git/attribution.rs`): blame, then one `git log --no-walk` for the commits
+  still visible in the file, then agent trailers/bot addresses/product names.
+- **Earlier versions** in Updates, **file-format icons**, **token burner mode**.
+- Found on the way: the screenshot harness was generating colliding commit hashes, which is what
+  made the first tree drawing look collapsed; and three fake-clock tests in the phone app could
+  flake under load because sealing is real crypto.
+- Checks: 313 Rust unit + 69 integration, 242 frontend over 55 files, typecheck, lint, fmt, clippy.
 
 ### Session 16 — 2026-12-07 (v0.8.0, branch `release/0.8.0`)
 - User: test the remote control feature, allow controlling from another computer, protect and secure
@@ -378,6 +407,10 @@ first-run welcome; repositories page incl. missing folder; changes (staged delet
 16. **No notifications on the phone yet** (session 15): the phone shows news only while it is open. Background push needs the Android app (0.7.x) or Web Push with VAPID keys, neither of which is built.
 
 17. **0.8.0's remote work not yet run against real hardware** (session 16): the asking, the rate limit, the activity log and the kept answers are unit- and integration-tested, including against a stub relay, but no real phone has met 0.8.0's question and no two real computers have been paired. Unverified by hand: a device left to work unattended with Always allow, the 30 s refusal when nobody is at the computer, the relay restarting while a command is in flight between two computers, and the Remote computers pane over a slow mobile connection. The file explorer, the timeline and Graph have not been seen in the running app either — they are covered by component tests with a mocked backend and by integration tests against real temporary repositories.
+
+18. **The attribution check reports what is written down, nothing else** (session 16): an agent that leaves no trailer, no bot address and no product author name is indistinguishable from a person, and GitPilot says so rather than guessing from the code. A repository with a house rule against attribution trailers -- GitPilot's own -- therefore reads as entirely human, correctly. Lines rewritten by a later commit are credited to that commit, as blame has always worked.
+
+19. **The tree layout is drawn, not proven** (session 16): limbs can still cross on a history with many branches alive at once, because angles are shared by weight rather than by a collision pass. 10 unit tests cover the shape (root at the bottom, heaviest child keeps the trunk, merges as joins, duplicates and loops), none covers legibility; that needs eyes on a real repository.
 
 ## Roadmap (agreed with the user, 2026-10-21)
 

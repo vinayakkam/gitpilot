@@ -27,43 +27,81 @@ use crate::state::AppState;
 /// leaves it time to show the refusal rather than its own "no answer" message.
 pub const WAIT: Duration = Duration::from_secs(30);
 
-/// What a command needs permission for. Reading needs nothing.
+/// What a command needs permission for: one of these per switch in `RemoteAllow`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum Need {
-    /// Listing, opening, diffing, staging, fetching: nothing that cannot be undone with a click.
-    Nothing,
+    /// Listing repositories and opening one.
+    Read,
+    /// Looking at one file's changes.
+    Diff,
+    /// Staging and unstaging.
+    Stage,
+    Fetch,
     Commit,
     Pull,
     Push,
 }
 
 impl Need {
+    /// Every switch, in the order Settings shows them: what it reads before what it writes.
+    pub const ALL: [Need; 7] = [
+        Need::Read,
+        Need::Diff,
+        Need::Stage,
+        Need::Fetch,
+        Need::Commit,
+        Need::Pull,
+        Need::Push,
+    ];
+
     /// Is this one already allowed for that device?
     pub fn allowed_by(self, allow: &RemoteAllow) -> bool {
         match self {
-            Self::Nothing => true,
+            Self::Read => allow.read,
+            Self::Diff => allow.diff,
+            Self::Stage => allow.stage,
+            Self::Fetch => allow.fetch,
             Self::Commit => allow.commit,
             Self::Pull => allow.pull,
             Self::Push => allow.push,
         }
     }
 
+    /// Turns this one on or off, for "Always allow" and for the switches in Settings.
+    pub fn set(self, allow: &mut RemoteAllow, on: bool) {
+        match self {
+            Self::Read => allow.read = on,
+            Self::Diff => allow.diff = on,
+            Self::Stage => allow.stage = on,
+            Self::Fetch => allow.fetch = on,
+            Self::Commit => allow.commit = on,
+            Self::Pull => allow.pull = on,
+            Self::Push => allow.push = on,
+        }
+    }
+
     /// Ticks this one, for "Always allow".
     pub fn grant(self, allow: &mut RemoteAllow) {
-        match self {
-            Self::Nothing => {}
-            Self::Commit => allow.commit = true,
-            Self::Pull => allow.pull = true,
-            Self::Push => allow.push = true,
-        }
+        self.set(allow, true);
+    }
+
+    /// Should being switched off put the question on the computer's screen?
+    ///
+    /// Only for the three that cannot be taken back. The other four are on unless the user turned
+    /// them off, and asking again about a switch they have just flicked would be pestering them.
+    pub fn asks(self) -> bool {
+        matches!(self, Self::Commit | Self::Pull | Self::Push)
     }
 
     /// What the dialog on the computer says is being asked for.
     pub fn asking(self) -> &'static str {
         match self {
-            Self::Nothing => "read this repository",
+            Self::Read => "see this repository",
+            Self::Diff => "look at a file's changes",
+            Self::Stage => "stage and unstage files",
+            Self::Fetch => "fetch from the remote",
             Self::Commit => "commit the staged changes",
             Self::Pull => "pull from the remote",
             Self::Push => "push to the remote",
@@ -72,10 +110,17 @@ impl Need {
 
     /// What the device is told when it isn't allowed.
     pub fn refusal(self) -> String {
-        format!(
-            "Not allowed yet: say yes on the computer, or turn this on in Settings \u{2192} Remote control. ({})",
-            self.asking()
-        )
+        if self.asks() {
+            format!(
+                "Not allowed yet: say yes on the computer, or turn this on in Settings \u{2192} Remote control. ({})",
+                self.asking()
+            )
+        } else {
+            format!(
+                "Turned off for this device in Settings \u{2192} Remote control. ({})",
+                self.asking()
+            )
+        }
     }
 }
 
@@ -147,6 +192,10 @@ pub async fn check_within(
     if need.allowed_by(&device.allow) {
         return Verdict::Allowed;
     }
+    // A switch the user turned off themselves is an answer already given.
+    if !need.asks() {
+        return Verdict::Refused(need.refusal());
+    }
 
     let pending = PendingApproval {
         id: request_id(),
@@ -197,15 +246,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reading_never_needs_permission() {
-        assert!(Need::Nothing.allowed_by(&RemoteAllow::default()));
+    fn a_new_device_can_look_but_not_touch() {
+        let fresh = RemoteAllow::default();
+        for need in [Need::Read, Need::Diff, Need::Stage, Need::Fetch] {
+            assert!(need.allowed_by(&fresh), "{need:?} was off by default");
+        }
+        for need in [Need::Commit, Need::Pull, Need::Push] {
+            assert!(!need.allowed_by(&fresh), "{need:?} was allowed by default");
+        }
     }
 
     #[test]
-    fn writing_starts_out_needing_permission() {
-        let fresh = RemoteAllow::default();
-        for need in [Need::Commit, Need::Pull, Need::Push] {
-            assert!(!need.allowed_by(&fresh), "{need:?} was allowed by default");
+    fn every_switch_can_be_turned_off_on_its_own() {
+        for one in Need::ALL {
+            let mut allow = RemoteAllow::default();
+            one.set(&mut allow, false);
+            assert!(!one.allowed_by(&allow), "{one:?} stayed on");
+            for other in Need::ALL.into_iter().filter(|n| *n != one) {
+                let before = RemoteAllow::default();
+                assert_eq!(
+                    other.allowed_by(&allow),
+                    other.allowed_by(&before),
+                    "turning {one:?} off also changed {other:?}"
+                );
+            }
         }
     }
 
@@ -217,6 +281,18 @@ mod tests {
         assert!(Need::Push.allowed_by(&allow));
         assert!(!Need::Commit.allowed_by(&allow));
         assert!(!Need::Pull.allowed_by(&allow));
+    }
+
+    #[test]
+    fn only_the_three_that_cannot_be_undone_put_a_question_on_screen() {
+        for need in [Need::Commit, Need::Pull, Need::Push] {
+            assert!(need.asks(), "{need:?} should ask");
+        }
+        for need in [Need::Read, Need::Diff, Need::Stage, Need::Fetch] {
+            assert!(!need.asks(), "{need:?} should not ask");
+            // Switched off deliberately, so the refusal says so instead of offering a dialog.
+            assert!(need.refusal().contains("Turned off"), "{}", need.refusal());
+        }
     }
 
     #[test]

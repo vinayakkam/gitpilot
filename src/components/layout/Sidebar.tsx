@@ -32,11 +32,11 @@ import { modKey } from "@/lib/platform";
 import { useStore, type Section } from "@/store/AppStore";
 
 /** Sidebar order; `key` is the Ctrl/Cmd+number shortcut (unchanged since 0.4). */
-export const SECTIONS: { id: Section; label: string; icon: ReactNode; key: string; group: string }[] = [
+export const SECTIONS: { id: Section; label: string; icon: ReactNode; key: string; group: string; building?: boolean }[] = [
   { id: "overview", label: "Overview", icon: <LayoutList size={16} />, key: "1", group: "Workspace" },
   { id: "changes", label: "Changes", icon: <FileDiff size={16} />, key: "2", group: "Workspace" },
   { id: "history", label: "History", icon: <History size={16} />, key: "3", group: "Workspace" },
-  { id: "graph", label: "Graph", icon: <Network size={16} />, key: "9", group: "Workspace" },
+  { id: "graph", label: "Graph", icon: <Network size={16} />, key: "9", group: "Workspace", building: true },
   { id: "files", label: "Files", icon: <FolderTree size={16} />, key: "8", group: "Workspace" },
   { id: "branches", label: "Branches", icon: <GitBranch size={16} />, key: "4", group: "Workspace" },
   { id: "remotes", label: "Remotes", icon: <Server size={16} />, key: "5", group: "Collaborate" },
@@ -212,7 +212,11 @@ export function Sidebar() {
             active={page === "repo" && section === s.id && !!activeRepo}
             onClick={() => setSection(s.id)}
             trailing={
-              s.id === "changes" && changeCount > 0 ? (
+              s.building ? (
+                <span className="rounded-sm border border-border px-1 text-[10px] font-medium text-faint" title="Still being worked on. It may not read well on a busy history yet.">
+                  WIP
+                </span>
+              ) : s.id === "changes" && changeCount > 0 ? (
                 <span className={cx("flex items-center gap-1 text-xs tabular-nums", conflicts ? "text-conflict" : "text-faint")}>
                   {conflicts && <TriangleAlert size={12} aria-label="Conflicts" />}
                   {changeCount}

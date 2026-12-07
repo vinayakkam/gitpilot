@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   fileTimeline: vi.fn(),
   commitDiffFile: vi.fn(),
   editorOpen: vi.fn(),
+  fileAttribution: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({ api, onProgress: () => Promise.resolve(() => {}) }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
@@ -76,6 +77,15 @@ beforeEach(() => {
   api.treeList.mockImplementation((_id: number, path: string | null) => Promise.resolve(path === null ? top : inSrc));
   api.fileTimeline.mockResolvedValue({ changes: [change], hasMore: false });
   api.commitDiffFile.mockResolvedValue(diff);
+  api.fileAttribution.mockResolvedValue({
+    totalLines: 100,
+    agentLines: 30,
+    truncated: false,
+    shares: [
+      { who: "Ada", agent: false, lines: 70, commits: 4 },
+      { who: "Claude Code", agent: true, lines: 30, commits: 2 },
+    ],
+  });
   window.matchMedia = vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
 });
 
@@ -135,6 +145,35 @@ describe("ExplorerView", () => {
     fireEvent.click(await screen.findByText("notes.txt"));
 
     expect(await screen.findByText("No commits yet")).toBeInTheDocument();
+  });
+});
+
+describe("Who wrote it", () => {
+  it("says how much of the file comes from a commit that credits an agent", async () => {
+    inStore(<ExplorerView />);
+    fireEvent.click(await screen.findByText("README.md"));
+    fireEvent.click(await screen.findByRole("radio", { name: "Who wrote it" }));
+
+    await waitFor(() => expect(api.fileAttribution).toHaveBeenCalledWith(1, "README.md"));
+    expect(await screen.findByText(/30 lines of 100/)).toBeInTheDocument();
+    expect(screen.getAllByText("30%").length).toBeGreaterThan(0);
+    expect(screen.getByText("Claude Code")).toBeInTheDocument();
+    expect(screen.getByLabelText("An agent")).toBeInTheDocument();
+    expect(screen.getByLabelText("A person")).toBeInTheDocument();
+  });
+
+  it("says plainly when nothing in the history credits an agent", async () => {
+    api.fileAttribution.mockResolvedValue({
+      totalLines: 42,
+      agentLines: 0,
+      truncated: false,
+      shares: [{ who: "Ada", agent: false, lines: 42, commits: 3 }],
+    });
+    inStore(<ExplorerView />);
+    fireEvent.click(await screen.findByText("README.md"));
+    fireEvent.click(await screen.findByRole("radio", { name: "Who wrote it" }));
+
+    expect(await screen.findByText(/No commit behind this file says an agent had a hand in it/)).toBeInTheDocument();
   });
 });
 

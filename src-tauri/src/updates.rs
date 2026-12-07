@@ -148,3 +148,247 @@ mod tests {
         );
     }
 }
+
+// ---------- Going back to an earlier version ----------
+//
+// The updater only ever moves forward, and that is the right default. But a release can turn out
+// to be worse for one person than the one before it -- a bug GitPilot's own tests did not catch,
+// an editor it no longer finds, a machine it is slower on -- and telling that person "the only
+// way back is to go and hunt through GitHub" is not good enough. So GitPilot lists what has been
+// published and hands over the right file for the way this copy was installed.
+//
+// It does not install it. Putting an older build over a newer one is the installer's job on every
+// platform GitPilot supports, and doing it behind the user's back would mean running a downloaded
+// installer with no one watching. Downloading the right file and saying what to do with it is the
+// honest half, and it is the half that is actually tedious by hand.
+
+/// Where releases are published. The updater endpoint in `tauri.conf.json` points at the same
+/// repository; if that ever moves, both have to move together.
+pub const RELEASES_REPO: &str = "vinayakkam/gitpilot";
+
+/// How many releases back to offer. Older than this and a person is better off on the releases
+/// page, which this links to anyway.
+const MAX_RELEASES: usize = 15;
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PastRelease {
+    /// "0.7.3" -- the tag without its leading v, so it can be compared with `package_info`.
+    pub version: String,
+    pub tag: String,
+    pub name: String,
+    /// ISO 8601, as GitHub gives it; `None` for a release that was never published.
+    pub published_at: Option<String>,
+    pub prerelease: bool,
+    /// The file to download for the way this copy of GitPilot was installed.
+    pub asset_url: Option<String>,
+    pub asset_name: Option<String>,
+    #[ts(type = "number | null")]
+    pub asset_size: Option<u64>,
+    /// The release's own page, for the notes and for every other file.
+    pub page_url: String,
+    /// This is the version running now.
+    pub current: bool,
+}
+
+/// The end of the file name that belongs to this kind of install.
+fn asset_suffix(install_kind: &str) -> Option<&'static str> {
+    match install_kind {
+        "nsis" => Some("-setup.exe"),
+        "msi" => Some(".msi"),
+        "appimage" => Some(".AppImage"),
+        "deb" => Some(".deb"),
+        "rpm" => Some(".rpm"),
+        "pacman" => Some(".pkg.tar.zst"),
+        // A development build has nothing to download, and an unknown kind must not guess.
+        _ => None,
+    }
+}
+
+/// Picks the file for this install out of a release's assets.
+fn pick_asset<'a>(
+    assets: &'a [serde_json::Value],
+    install_kind: &str,
+) -> Option<(&'a str, &'a str, u64)> {
+    let suffix = asset_suffix(install_kind)?;
+    assets.iter().find_map(|a| {
+        let name = a.get("name")?.as_str()?;
+        // ".msi" must not match the ".msi.sig" beside it.
+        if !name.ends_with(suffix) {
+            return None;
+        }
+        let url = a.get("browser_download_url")?.as_str()?;
+        let size = a.get("size").and_then(|s| s.as_u64()).unwrap_or(0);
+        Some((name, url, size))
+    })
+}
+
+/// Turns GitHub's releases JSON into the versions this computer could go back to.
+pub fn parse_releases(
+    raw: &[serde_json::Value],
+    install_kind: &str,
+    running: &str,
+) -> Vec<PastRelease> {
+    raw.iter()
+        .filter(|r| !r.get("draft").and_then(|d| d.as_bool()).unwrap_or(false))
+        .filter_map(|r| {
+            let tag = r.get("tag_name")?.as_str()?.to_string();
+            let version = tag.trim_start_matches('v').to_string();
+            let empty = Vec::new();
+            let assets = r.get("assets").and_then(|a| a.as_array()).unwrap_or(&empty);
+            let picked = pick_asset(assets, install_kind);
+            Some(PastRelease {
+                current: version == running,
+                name: r
+                    .get("name")
+                    .and_then(|n| n.as_str())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or(&tag)
+                    .to_string(),
+                published_at: r
+                    .get("published_at")
+                    .and_then(|p| p.as_str())
+                    .map(str::to_string),
+                prerelease: r
+                    .get("prerelease")
+                    .and_then(|p| p.as_bool())
+                    .unwrap_or(false),
+                asset_name: picked.map(|(n, _, _)| n.to_string()),
+                asset_url: picked.map(|(_, u, _)| u.to_string()),
+                asset_size: picked.map(|(_, _, s)| s),
+                page_url: r
+                    .get("html_url")
+                    .and_then(|u| u.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                version,
+                tag,
+            })
+        })
+        .take(MAX_RELEASES)
+        .collect()
+}
+
+/// Every published version, newest first, with the file for this computer where there is one.
+///
+/// Unauthenticated: these are public releases, and remote control's rule holds here too -- no
+/// token is needed, so none is sent.
+pub async fn past_releases(running: &str) -> AppResult<Vec<PastRelease>> {
+    let client = crate::github::client()?;
+    let url = format!(
+        "{}/repos/{RELEASES_REPO}/releases?per_page={}",
+        crate::github::API,
+        MAX_RELEASES + 5
+    );
+    let response = client
+        .get(url)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .send()
+        .await
+        .map_err(|e| {
+            AppError::new(
+                crate::error::ErrorKind::NetworkFailed,
+                "Couldn't reach GitHub to list the earlier versions.",
+            )
+            .with_detail(e.to_string())
+        })?;
+    if !response.status().is_success() {
+        return Err(AppError::internal(format!(
+            "GitHub answered {} when asked for the list of versions.",
+            response.status()
+        )));
+    }
+    let body: Vec<serde_json::Value> = response.json().await.map_err(|e| {
+        AppError::internal("GitHub's list of versions couldn't be read.").with_detail(e.to_string())
+    })?;
+    Ok(parse_releases(&body, &support().install_kind, running))
+}
+
+#[cfg(test)]
+mod downgrade_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn sample() -> Vec<serde_json::Value> {
+        vec![
+            json!({
+                "tag_name": "v0.8.0",
+                "name": "GitPilot v0.8.0",
+                "published_at": "2026-12-07T15:35:49Z",
+                "prerelease": false,
+                "draft": false,
+                "html_url": "https://github.com/vinayakkam/gitpilot/releases/tag/v0.8.0",
+                "assets": [
+                    { "name": "GitPilot_0.8.0_x64-setup.exe", "browser_download_url": "https://x/setup.exe", "size": 4_000_000 },
+                    { "name": "GitPilot_0.8.0_x64_en-US.msi", "browser_download_url": "https://x/app.msi", "size": 5_000_000 },
+                    { "name": "GitPilot_0.8.0_x64_en-US.msi.sig", "browser_download_url": "https://x/app.msi.sig", "size": 90 },
+                    { "name": "GitPilot_0.8.0_amd64.AppImage", "browser_download_url": "https://x/app.AppImage", "size": 80_000_000 },
+                    { "name": "gitpilot-bin-0.8.0-1-x86_64.pkg.tar.zst", "browser_download_url": "https://x/app.pkg.tar.zst", "size": 6_000_000 }
+                ]
+            }),
+            json!({
+                "tag_name": "v0.7.3",
+                "name": "GitPilot v0.7.3",
+                "published_at": "2026-11-18T17:33:41Z",
+                "prerelease": false,
+                "draft": false,
+                "html_url": "https://github.com/vinayakkam/gitpilot/releases/tag/v0.7.3",
+                "assets": [
+                    { "name": "GitPilot_0.7.3_amd64.deb", "browser_download_url": "https://x/old.deb", "size": 5_100_000 }
+                ]
+            }),
+            json!({ "tag_name": "v0.9.0-draft", "draft": true, "assets": [] }),
+        ]
+    }
+
+    #[test]
+    fn each_install_gets_its_own_file() {
+        let nsis = parse_releases(&sample(), "nsis", "0.8.0");
+        assert_eq!(
+            nsis[0].asset_name.as_deref(),
+            Some("GitPilot_0.8.0_x64-setup.exe")
+        );
+        let msi = parse_releases(&sample(), "msi", "0.8.0");
+        // The signature beside the installer must never be offered as the installer.
+        assert_eq!(
+            msi[0].asset_name.as_deref(),
+            Some("GitPilot_0.8.0_x64_en-US.msi")
+        );
+        let arch = parse_releases(&sample(), "pacman", "0.8.0");
+        assert_eq!(
+            arch[0].asset_name.as_deref(),
+            Some("gitpilot-bin-0.8.0-1-x86_64.pkg.tar.zst")
+        );
+    }
+
+    #[test]
+    fn a_release_without_a_file_for_this_computer_is_still_listed() {
+        // 0.7.3 in the sample has only a .deb; a Windows user should still see that the version
+        // exists and be able to open its page.
+        let nsis = parse_releases(&sample(), "nsis", "0.8.0");
+        assert_eq!(nsis[1].version, "0.7.3");
+        assert_eq!(nsis[1].asset_url, None);
+        assert!(nsis[1].page_url.ends_with("v0.7.3"));
+    }
+
+    #[test]
+    fn the_running_version_is_marked_and_drafts_are_left_out() {
+        let list = parse_releases(&sample(), "deb", "0.7.3");
+        assert_eq!(list.len(), 2, "the draft should not be offered");
+        assert!(!list[0].current);
+        assert!(list[1].current);
+        assert_eq!(
+            list[1].asset_name.as_deref(),
+            Some("GitPilot_0.7.3_amd64.deb")
+        );
+    }
+
+    #[test]
+    fn a_development_build_has_nothing_to_download() {
+        let list = parse_releases(&sample(), "dev", "0.8.0");
+        assert!(list.iter().all(|r| r.asset_url.is_none()));
+        assert_eq!(asset_suffix("dev"), None);
+    }
+}

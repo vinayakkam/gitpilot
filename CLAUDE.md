@@ -57,6 +57,7 @@ React UI ──invoke()──▶ Tauri commands (src-tauri/src/commands/*) ─�
   `signing.rs` (signing config, allowed signers, signature status), `lfs.rs` (Git LFS),
   `submodules.rs`, `worktrees.rs`,
   `tree.rs` (one folder of the working tree at a time, for the file explorer),
+  `attribution.rs` (which commits behind a file's lines credit an agent),
   `timeline.rs` (one file's history across commits, `--follow` across renames),
   `validate.rs` (input validation), `errors.rs` (stderr → `ErrorKind` classification),
   `redact.rs` (strips credentials from URLs/output before anything reaches the UI).
@@ -289,7 +290,19 @@ Key decisions:
   only when `settings.desktopNotifications`; capability grants is-permission-granted, request-permission, notify.
 - Fun mode: `useFunGate().gate(kind, run)` wraps an action; scenes in `features/fun/FunGate.tsx` use tokens only
   and always offer a skip button.
-- Update notes: `latest.json` gets plain text (`scripts/notes.mjs`) because older versions display it raw; `ReleaseNotes` renders both plain and Markdown.
+- `src/lib/tree.ts` is the Graph layout: the first-parent DAG as a real tree (second parents are drawn
+  afterwards as joins), each commit sharing out its angle by subtree weight, thickness from weight, a
+  hash-derived wobble so the same repository always draws the same way. It is deliberately **not** the
+  lane layout: `lib/graph.ts` stays History's. Each commit is placed once, because git can hand back a
+  duplicate and a walk that trusted its input would hang.
+- Remote control has one switch per command per device (`RemoteAllow`, `Need::ALL`). `Need::asks()` is
+  only the three that cannot be undone; the other four refuse on the spot when off, because the user
+  already answered by turning them off.
+- The attribution check reads commits, never code: trailers, bot addresses and product author names
+  (`git/attribution.rs`). A repository with no such lines reads as entirely human, which is correct.
+- File-format colours are tokens (`--file-code`, `--file-markup`, …); the icon carries the meaning, so
+  the colour is never the only signal.
+- - Update notes: `latest.json` gets plain text (`scripts/notes.mjs`) because older versions display it raw; `ReleaseNotes` renders both plain and Markdown.
 - Remote control permissions are chosen at pairing (`pair_start(state, name, allow)`), not afterwards: a device
   meant to run while nobody is at the computer must be set up that way on purpose. `approval::check` waits 30 s
   and then refuses; `guard::Sentry::answer_for` is consulted **before** the replay guard, so a resent envelope

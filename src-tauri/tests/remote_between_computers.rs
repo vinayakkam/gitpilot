@@ -284,8 +284,7 @@ async fn a_computer_is_allowed_no_more_than_a_phone() {
         "Laptop",
         gitpilot_lib::settings::RemoteAllow {
             commit: true,
-            pull: false,
-            push: false,
+            ..Default::default()
         },
     );
     std::fs::write(root.join("notes.txt"), "from the other computer\n").unwrap();

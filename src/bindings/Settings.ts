@@ -70,6 +70,11 @@ desktopNotifications: boolean,
  */
 funMode: boolean, 
 /**
+ * Token burner mode: watch an agent write the last commit out, line by line, while
+ * nothing whatsoever happens. Kashish thought this is fun.
+ */
+tokenBurner: boolean, 
+/**
  * Short explanations shown the first time something happens (staging, conflicts, …).
  */
 tips: boolean, 
@@ -80,4 +85,9 @@ dismissedTips: Array<string>,
 /**
  * Look for a new version on startup (at most once a day).
  */
-checkForUpdates: boolean, lastRepoId: number | null, };
+checkForUpdates: boolean, 
+/**
+ * A version the user said no to. GitPilot stops offering that one, and only that one: the
+ * next release asks again, so saying "not this one" never means "never again".
+ */
+skippedUpdate: string, lastRepoId: number | null, };

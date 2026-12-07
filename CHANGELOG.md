@@ -1,14 +1,17 @@
 # Changelog
 
-## 0.8.0 — 2026-12-07
+## 0.8.0 — 2026-12-08
 
 ### Remote control: nothing happens on your computer without being asked
-- **Risky commands now ask.** Reading is free, but the first time a phone or another computer
-  tries to commit, pull or push, GitPilot asks on the computer itself: allow once, always allow,
-  or no. Nobody at the computer means no, after thirty seconds. Each device's permissions are
-  listed in Settings → Remote control and can be changed or taken back at any time, and they are
-  chosen while the pairing code is still on screen, so a device meant to work unattended can be
-  set up that way deliberately rather than by accident.
+- **A switch per command, per device.** Remote control is for when you are not at the desk, so
+  every kind of command is its own switch on every device: see repositories, see changes, stage,
+  fetch, commit, pull, push. A phone you trust can be allowed all seven and never interrupt you
+  again; a phone you lent someone can be cut back to the repository list and nothing else.
+- **Risky commands ask.** The four that cannot lose work start on; commit, pull and push start
+  off, and the first time one is used GitPilot asks on the computer itself: allow once, always
+  allow, or no. Nobody at the computer means no, after thirty seconds. Turning off one of the
+  other four is an answer you have already given, so it is refused on the spot rather than
+  waiting for a dialog nobody is there to answer.
 - **An activity log.** Every command a remote device ran, with the repository and whether it
   worked. It records the command name, the repository name and the outcome — never a commit
   message, a file path or anything out of a diff. The last 500 entries are kept, and Clear
@@ -30,6 +33,34 @@
   one code — still no account, no token, and the relay only ever sees sealed bytes it cannot read.
 - A computer is allowed no more than a phone: the same permissions, the same asking, the same log.
 
+### Seeing the shape of the work
+- **Graph is a tree now — and still being worked on.** It is marked WIP in the sidebar and says so
+  at the top of the view: on a history with many branches alive at once the limbs can still cross,
+  and the shape is likely to keep changing between releases.
+- **What it draws.** Not parallel lanes with one commit per row — that is what History
+  already is. The first commit is the root, the trunk carries the bulk of the history, and every
+  branch leaves it at an angle, thins as it goes, and either ends in a tip with its name on it or
+  curves back in at a merge. Limb thickness is how much work hangs off it, so where the effort
+  went is visible before you read a word. Hover a commit to see what it is, click it to see what
+  it changed.
+
+### Who wrote this
+- **An attribution check, in Files.** Pick a file and "Who wrote it" says how much of it comes
+  from a commit that credits an agent, broken down by who, with lines and commits. Claude Code,
+  Claude, Copilot, Cursor, Codex, Devin, Gemini, Aider, OpenHands, Windsurf and Antigravity are
+  recognised by name; anything else that signs itself `[bot]` counts as one. It reads the
+  commits, not the code — a trailer, a "Generated with" line, a bot address — and says plainly
+  when nothing in the history credits an agent, because that is the honest answer to the question
+  as asked.
+
+### Going back, and saying no
+- **Earlier versions.** If a release is worse for you, Settings → Updates lists what has been
+  published and hands over the one file that matches how this copy was installed. It downloads
+  through your browser and installs nothing: putting an older build over a newer one is the
+  installer's job.
+- **Stay on this version.** Turn down an update and that one version is never brought up again,
+  while the next release still is. Settings says which one you turned down and can take it back.
+
 ### A file explorer, and every file's story
 - **Files.** The repository as a folder of files rather than a list of changes. Each entry says
   what Git thinks of it — its change where there is one, otherwise untracked or ignored — and any
@@ -46,8 +77,17 @@
   worth of work; pick a dot to see that commit's message and files beside it.
 
 ### Also
-- **Antigravity.** Found automatically like the other editors, so Open in editor and the Assistant
-  work without filling in a path.
+- **An icon per file format.** Every entry in Files has its own icon and its own hue — code,
+  markup, styles, data, documents, pictures, media, archives, configuration — with whole names
+  beating extensions, so `package.json` is a manifest rather than "some JSON".
+- **Every editor you have installed.** JetBrains IDEs had no Windows locations at all, so an
+  IntelliJ or a PyCharm installed by Toolbox simply was not found. Windsurf, Trae, VS Code
+  Insiders, CLion, GoLand, PhpStorm, RubyMine, Rider, Android Studio, Notepad++, Emacs, Geany and
+  Antigravity are all recognised now, and a choice whose editor has been uninstalled is marked
+  "not found" rather than quietly reading as Automatic.
+- **Token burner mode (optional).** Watch an agent write your last commit out again, line by
+  line, with a counter of the tokens it isn't spending. Nothing is called and nothing changes.
+  Kashish thought this is fun.
 
 ## 0.7.3 — 2026-11-18
 

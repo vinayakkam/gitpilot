@@ -189,3 +189,59 @@ async fn a_binary_file_has_no_line_counts_to_show() {
     assert!(t.changes[0].binary);
     assert_eq!((t.changes[0].added, t.changes[0].removed), (0, 0));
 }
+
+#[tokio::test]
+async fn attribution_reads_the_commits_rather_than_guessing_at_the_code() {
+    let g = git();
+    let (_d, root) = new_repo(&g).await;
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+
+    write(&root, "notes.md", "one\ntwo\n");
+    r.stage(&["notes.md".into()]).await.unwrap();
+    r.commit("Start the notes").await.unwrap();
+
+    // A commit that says an agent helped, in the way agents actually say it.
+    write(&root, "notes.md", "one\ntwo\nthree\nfour\n");
+    r.stage(&["notes.md".into()]).await.unwrap();
+    r.commit("Add more\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
+        .await
+        .unwrap();
+
+    let a = r.file_attribution("notes.md").await.unwrap();
+    assert_eq!(a.total_lines, 4);
+    assert_eq!(a.agent_lines, 2, "{:?}", a.shares);
+    assert!(!a.truncated);
+
+    let agent = a.shares.iter().find(|s| s.agent).expect("an agent share");
+    assert_eq!(agent.who, "Claude Code");
+    assert_eq!((agent.lines, agent.commits), (2, 1));
+
+    let person = a
+        .shares
+        .iter()
+        .find(|s| !s.agent)
+        .expect("a person's share");
+    assert_eq!(person.who, "Test User");
+    assert_eq!(person.lines, 2);
+}
+
+#[tokio::test]
+async fn a_repository_that_credits_nobody_but_people_says_so() {
+    let g = git();
+    let (_d, root) = new_repo(&g).await;
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+    write(&root, "notes.md", "one\ntwo\nthree\n");
+    r.stage(&["notes.md".into()]).await.unwrap();
+    r.commit("Write the notes, by hand").await.unwrap();
+
+    let a = r.file_attribution("notes.md").await.unwrap();
+    assert_eq!(a.agent_lines, 0);
+    assert_eq!(a.shares.len(), 1);
+    assert!(!a.shares[0].agent);
+}

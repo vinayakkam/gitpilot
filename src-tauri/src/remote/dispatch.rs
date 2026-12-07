@@ -110,14 +110,20 @@ impl Command {
         }
     }
 
-    /// What the user has to have agreed to before this runs.
-    pub fn need(&self) -> Need {
+    /// Which of the device's switches this command needs turned on.
+    ///
+    /// `Unpair` has none: a device may always let itself go, and refusing that would leave a
+    /// pairing that neither end can get rid of.
+    pub fn need(&self) -> Option<Need> {
         match self {
-            Self::Commit { .. } => Need::Commit,
-            Self::Pull { .. } => Need::Pull,
-            Self::Push { .. } => Need::Push,
-            // Staging and fetching change nothing a click can't put back, and the rest only read.
-            _ => Need::Nothing,
+            Self::List | Self::Open { .. } => Some(Need::Read),
+            Self::Diff { .. } => Some(Need::Diff),
+            Self::Stage { .. } | Self::Unstage { .. } => Some(Need::Stage),
+            Self::Fetch { .. } => Some(Need::Fetch),
+            Self::Commit { .. } => Some(Need::Commit),
+            Self::Pull { .. } => Some(Need::Pull),
+            Self::Push { .. } => Some(Need::Push),
+            Self::Unpair => None,
         }
     }
 

@@ -1,15 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  ChevronDown,
-  ChevronRight,
   Copy,
   ExternalLink,
-  File as FileIcon,
   FileSearch,
-  Folder,
-  FolderOpen,
   History,
-  Link2,
   RefreshCw,
 } from "lucide-react";
 import type { TreeEntry } from "@/bindings/TreeEntry";
@@ -20,7 +14,9 @@ import { Menu, useMenu, type MenuItem } from "@/components/ui/Menu";
 import { EmptyState, ErrorNotice } from "@/components/ui/Misc";
 import { SearchField } from "@/components/ui/SearchField";
 import { Spinner } from "@/components/ui/Spinner";
+import { Segmented } from "@/components/ui/Segmented";
 import { Splitter, usePanelWidth } from "@/components/ui/Splitter";
+import { FileGlyph, TreeCaret } from "@/components/ui/FileGlyph";
 import { StatusGlyph } from "@/components/ui/StatusGlyph";
 import { cx } from "@/components/ui/cx";
 import { useExternalTools } from "@/features/tools/useExternalTools";
@@ -28,6 +24,7 @@ import { api } from "@/lib/api";
 import type { AppError } from "@/bindings/AppError";
 import { toAppError } from "@/lib/errors";
 import { useStore } from "@/store/AppStore";
+import { AttributionPanel } from "./AttributionPanel";
 import { FileHistoryPanel } from "./FileHistoryPanel";
 
 /** Bytes, in the units a person reads rather than the ones a computer stores. */
@@ -54,17 +51,6 @@ interface Loaded {
   error?: AppError;
 }
 
-function Caret({ open, hidden }: { open: boolean; hidden: boolean }) {
-  if (hidden) return <span className="inline-block w-3.5 shrink-0" />;
-  return open ? <ChevronDown size={14} className="shrink-0 text-muted" /> : <ChevronRight size={14} className="shrink-0 text-muted" />;
-}
-
-function Icon({ entry, open }: { entry: TreeEntry; open: boolean }) {
-  if (entry.dir) return open ? <FolderOpen size={14} className="shrink-0 text-muted" /> : <Folder size={14} className="shrink-0 text-muted" />;
-  if (entry.link) return <Link2 size={14} className="shrink-0 text-muted" />;
-  return <FileIcon size={14} className="shrink-0 text-muted" />;
-}
-
 export function ExplorerView() {
   const { activeRepo, status, revision, notify, setHistoryPath, setSection } = useStore();
   const { editor } = useExternalTools();
@@ -73,6 +59,7 @@ export function ExplorerView() {
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<TreeEntry | null>(null);
   const [filter, setFilter] = useState("");
+  const [tab, setTab] = useState<"history" | "who">("history");
   const [width, setWidth] = usePanelWidth("explorer", 340, 220, 620);
   const menu = useMenu();
   const [menuFor, setMenuFor] = useState<TreeEntry | null>(null);
@@ -229,28 +216,47 @@ export function ExplorerView() {
               aria-selected={active}
               aria-expanded={entry.dir ? isOpen : undefined}
               onClick={() => activate(entry)}
+              onDoubleClick={() => !entry.dir && editor(entry.path)}
               onContextMenu={(e) => {
                 setMenuFor(entry);
                 setSelected(entry);
                 menu.openAtPointer(e);
               }}
               className={cx(
-                "flex cursor-default items-center gap-1.5 px-2 py-[3px] text-[13px] hover:bg-hover",
-                active && "bg-selected",
-                entry.ignored && "text-muted",
+                "group relative flex h-(--row-h) cursor-default items-center gap-1.5 pr-2 text-base",
+                active ? "bg-selection" : "hover:bg-surface-2",
+                entry.ignored && "text-faint",
               )}
-              style={{ paddingLeft: 8 + depth * 14 }}
               title={entry.ignored ? `${entry.path} — ignored by .gitignore` : entry.path}
             >
-              <Caret open={isOpen} hidden={!entry.dir} />
-              <Icon entry={entry} open={isOpen} />
-              <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+              {/* A guide line per level of nesting: without them a deep tree is a wall of
+                  names and you lose track of which folder you are inside. */}
+              {Array.from({ length: depth }, (_, i) => (
+                <span key={i} aria-hidden className="ml-2 h-full w-0 shrink-0 border-l border-border" />
+              ))}
+              <span className={cx("ml-2 flex items-center gap-1.5", depth > 0 && "ml-1.5")}>
+                <TreeCaret open={isOpen} hidden={!entry.dir} />
+                <FileGlyph name={entry.name} dir={entry.dir} open={isOpen} link={entry.link} />
+              </span>
+              <span className={cx("min-w-0 flex-1 truncate", entry.ignored && "italic")}>{entry.name}</span>
+              {!entry.dir && (
+                <IconButton
+                  label={`Open ${entry.name} in the editor`}
+                  icon={<ExternalLink size={13} />}
+                  size="sm"
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    editor(entry.path);
+                  }}
+                />
+              )}
               {change ? (
                 <StatusGlyph change={change} />
               ) : !entry.tracked && !entry.ignored ? (
                 <StatusGlyph change="untracked" />
               ) : null}
-              {entry.size != null && <span className="shrink-0 font-mono text-[11px] text-muted">{fileSize(entry.size)}</span>}
+              {entry.size != null && <span className="w-14 shrink-0 text-right font-mono text-xs text-faint">{fileSize(entry.size)}</span>}
             </div>
           );
         })}
@@ -262,7 +268,7 @@ export function ExplorerView() {
   return (
     <div className="flex h-full min-h-0">
       <div className="flex min-h-0 flex-col" style={{ width }}>
-        <div className="flex items-center gap-2 border-b border-subtle px-2 py-1.5">
+        <div className="flex items-center gap-2 border-b border-border px-2 py-1.5">
           <SearchField value={filter} onChange={setFilter} placeholder="Filter this folder…" label="Filter files" />
           <IconButton
             label="Refresh"
@@ -278,17 +284,27 @@ export function ExplorerView() {
       <div className="min-w-0 flex-1 bg-surface">
         {selected && !selected.dir ? (
           <div className="flex h-full min-h-0 flex-col">
-            <div className="flex items-center gap-2 border-b border-subtle px-3 py-2">
+            <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+              <FileGlyph name={selected.name} link={selected.link} size={15} />
               <span className="min-w-0 flex-1 truncate font-mono text-[12px]" title={selected.path}>
                 {selected.path}
               </span>
               {selected.size != null && <span className="shrink-0 text-[11px] text-muted">{fileSize(selected.size)}</span>}
+              <Segmented
+                value={tab}
+                onChange={setTab}
+                label="What to show about this file"
+                options={[
+                  { value: "history", label: "History" },
+                  { value: "who", label: "Who wrote it" },
+                ]}
+              />
               <Button size="sm" icon={<ExternalLink size={14} />} onClick={() => editor(selected.path)}>
                 Open in editor
               </Button>
             </div>
             <div className="min-h-0 flex-1">
-              <FileHistoryPanel path={selected.path} />
+              {tab === "history" ? <FileHistoryPanel path={selected.path} /> : <AttributionPanel path={selected.path} />}
             </div>
           </div>
         ) : (

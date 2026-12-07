@@ -361,6 +361,19 @@ fn pair(state: &AppState, name: &str) -> (RemoteDevice, PairingKey) {
 
 /// Grants one kind of command, as "Always allow" in the dialog would, and hands back the record
 /// the listening loop would read next.
+/// Turns one switch off for a device, the way Settings does.
+fn deny(state: &AppState, device: &RemoteDevice, need: Need) -> RemoteDevice {
+    let id = device.id.clone();
+    state
+        .update_settings(|s| {
+            if let Some(d) = s.remote.devices.iter_mut().find(|d| d.id == id) {
+                need.set(&mut d.allow, false);
+            }
+        })
+        .unwrap();
+    seen_device(state, &device.id).unwrap()
+}
+
 fn allow(state: &AppState, device: &RemoteDevice, need: Need) -> RemoteDevice {
     let id = device.id.clone();
     state
@@ -1001,4 +1014,48 @@ async fn a_refusal_is_written_down_too() {
         .find(|e| e.command == "commit")
         .expect("the commit");
     assert_eq!(commit.outcome, "refused");
+}
+
+#[tokio::test]
+async fn a_switch_turned_off_refuses_at_once_instead_of_asking() {
+    // Remote control is for when nobody is at the desk, so every kind of command is a switch.
+    // Turning off one of the four that are on by default is an answer the user has already given:
+    // it must come back as a refusal immediately, not sit for thirty seconds waiting for a dialog
+    // nobody is there to answer.
+    let (_w, _h, state, id, _root) = app().await;
+    let (device, key) = pair(&state, "Lent phone");
+    let device = deny(&state, &device, Need::Read);
+    let now = service::now();
+
+    let wire = command_wire(&key, &device.id, 1, now, &Command::List);
+    let started = std::time::Instant::now();
+    let answer = service::handle_sealed(&state, &device, &key, &wire)
+        .await
+        .expect("a refusal is still an answer");
+    let reply = phone_reads(&key, &device.id, &answer);
+
+    assert_eq!(reply["ok"], serde_json::json!(false));
+    let message = reply["message"].as_str().unwrap_or_default();
+    assert!(message.contains("Turned off"), "{message}");
+    assert!(message.contains("Remote control"), "{message}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "it waited for someone to answer instead of refusing on the spot"
+    );
+
+    // The other switches are untouched: opening a repository is a different permission.
+    let fresh = seen_device(&state, &device.id).unwrap();
+    assert!(!fresh.allow.read);
+    assert!(fresh.allow.diff && fresh.allow.stage && fresh.allow.fetch);
+
+    // Turning it back on makes the same command work.
+    let device = allow(&state, &fresh, Need::Read);
+    let wire = command_wire(&key, &device.id, 2, now, &Command::Open { repo: id });
+    let answer = service::handle_sealed(&state, &device, &key, &wire)
+        .await
+        .unwrap();
+    assert_eq!(
+        phone_reads(&key, &device.id, &answer)["ok"],
+        serde_json::json!(true)
+    );
 }
