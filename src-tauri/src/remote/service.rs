@@ -182,15 +182,29 @@ pub async fn remove_device(state: &AppState, device: &str) -> AppResult<()> {
 /// sent back in that case: an attacker who can post to the relay learns nothing from silence, and
 /// a real phone retries on its own.
 pub async fn handle_envelope(state: &AppState, device: &str, body: &str) -> Option<String> {
-    let env: Envelope = serde_json::from_str(body).ok()?;
     let record = device_of(state, device).ok()?;
     let pairing = pairing_of(device).ok()?;
     let key = PairingKey::from_b64(&pairing.key).ok()?;
+    handle_sealed(state, &record, &key, body).await
+}
+
+/// The same path, with the key already in hand.
+///
+/// Split out so the keychain is read in exactly one place -- and so the tests can drive every
+/// check, every refusal and the sealed answer without putting a test key in anyone's keychain.
+pub async fn handle_sealed(
+    state: &AppState,
+    record: &RemoteDevice,
+    key: &PairingKey,
+    body: &str,
+) -> Option<String> {
+    let device = record.id.as_str();
+    let env: Envelope = serde_json::from_str(body).ok()?;
 
     let plain = {
         let mut seen = SEEN.lock().ok()?;
         let guard = seen.entry(device.to_string()).or_default();
-        crypto::open(&key, &env, device, guard, now()).ok()?
+        crypto::open(key, &env, device, guard, now()).ok()?
     };
 
     // Accepted: remember the sequence number before doing the work, so a command that crashes
@@ -212,7 +226,7 @@ pub async fn handle_envelope(state: &AppState, device: &str, body: &str) -> Opti
             let answer = dispatch::Reply::ok("This computer has forgotten the phone");
             let sealed = serde_json::to_vec(&answer)
                 .ok()
-                .map(|json| crypto::seal(&key, &pc_id(device), seq_out, now(), &json))
+                .map(|json| crypto::seal(key, &pc_id(device), seq_out, now(), &json))
                 .and_then(|env| serde_json::to_string(&env).ok());
             let _ = forget_device(state, device).await;
             return sealed;
@@ -223,7 +237,7 @@ pub async fn handle_envelope(state: &AppState, device: &str, body: &str) -> Opti
     };
 
     let json = serde_json::to_vec(&reply).ok()?;
-    let sealed = crypto::seal(&key, &pc_id(device), seq_out, now(), &json);
+    let sealed = crypto::seal(key, &pc_id(device), seq_out, now(), &json);
     serde_json::to_string(&sealed).ok()
 }
 

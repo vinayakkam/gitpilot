@@ -14,6 +14,8 @@ use gitpilot_lib::git::status::Area;
 use gitpilot_lib::git::Git;
 use gitpilot_lib::remote::crypto::{self, PairingKey, ReplayGuard};
 use gitpilot_lib::remote::dispatch::{dispatch, Command, Reply};
+use gitpilot_lib::remote::service;
+use gitpilot_lib::settings::RemoteDevice;
 use gitpilot_lib::state::AppState;
 use tempfile::TempDir;
 
@@ -318,4 +320,369 @@ async fn a_command_survives_the_round_trip_the_phone_actually_makes() {
 
     assert_eq!(parsed["ok"].as_bool(), Some(true));
     assert_eq!(parsed["data"]["branch"].as_str(), Some("main"));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The whole sealed path, as the listening loop runs it.
+//
+// `dispatch` above says a command does the right thing; these say that only a genuine command
+// ever reaches it. Everything goes through `service::handle_sealed`, which is what the loop calls
+// once it has a device's key -- so the checks, the sequence bookkeeping and the sealed answer are
+// all exercised together, the way a real phone meets them.
+// ---------------------------------------------------------------------------------------------
+
+/// Pairs a device the way `pair_start` would, minus the keychain and the relay.
+///
+/// Nothing here needs either: the key is handed straight to `handle_sealed`, so these tests leave
+/// nothing behind in the developer's keychain and run the same on a headless CI machine.
+fn pair(state: &AppState, name: &str) -> (RemoteDevice, PairingKey) {
+    let key = PairingKey::generate();
+    let device = RemoteDevice {
+        id: key.device_id(),
+        name: name.to_string(),
+        channel_id: key.channel_id(),
+        paired_at: service::now(),
+        last_seen: None,
+        seq_in: 0,
+        seq_out: 0,
+    };
+    let record = device.clone();
+    state
+        .update_settings(|s| {
+            s.remote.enabled = true;
+            s.remote.devices.push(record);
+        })
+        .unwrap();
+    (device, key)
+}
+
+/// What the phone puts on the relay.
+fn phone_sends(key: &PairingKey, device: &str, seq: u64, ts: i64, body: &[u8]) -> String {
+    serde_json::to_string(&crypto::seal(key, device, seq, ts, body)).unwrap()
+}
+
+fn command_wire(key: &PairingKey, device: &str, seq: u64, ts: i64, cmd: &Command) -> String {
+    phone_sends(key, device, seq, ts, &serde_json::to_vec(cmd).unwrap())
+}
+
+/// What the phone makes of the answer: it must open under the computer's identity, not its own.
+fn phone_reads(key: &PairingKey, device: &str, wire: &str) -> serde_json::Value {
+    let env: crypto::Envelope = serde_json::from_str(wire).unwrap();
+    let plain = crypto::open(
+        key,
+        &env,
+        &service::pc_id(device),
+        &mut ReplayGuard::new(),
+        service::now(),
+    )
+    .expect("the phone must be able to open the answer");
+    serde_json::from_slice(&plain).unwrap()
+}
+
+fn seen_device(state: &AppState, id: &str) -> Option<RemoteDevice> {
+    state
+        .settings()
+        .remote
+        .devices
+        .into_iter()
+        .find(|d| d.id == id)
+}
+
+#[tokio::test]
+async fn a_sealed_command_is_opened_run_and_answered() {
+    let (_w, _h, state, id, _root) = app().await;
+    let (device, key) = pair(&state, "Pixel");
+    let now = service::now();
+
+    let wire = command_wire(&key, &device.id, 1, now, &Command::Open { repo: id });
+    let answer = service::handle_sealed(&state, &device, &key, &wire)
+        .await
+        .expect("a genuine command is answered");
+
+    let reply = phone_reads(&key, &device.id, &answer);
+    assert_eq!(reply["ok"].as_bool(), Some(true));
+    assert_eq!(reply["data"]["branch"].as_str(), Some("main"));
+    // And the device record now knows it was heard from, which is what Settings shows.
+    let after = seen_device(&state, &device.id).unwrap();
+    assert_eq!(after.seq_in, 1);
+    assert_eq!(after.seq_out, 1);
+    assert!(after.last_seen.is_some());
+}
+
+#[tokio::test]
+async fn a_replayed_command_is_ignored_and_the_work_never_happens_twice() {
+    // The dangerous case: someone who recorded a commit off the relay posts it again.
+    let (_w, _h, state, id, root) = app().await;
+    let (device, key) = pair(&state, "Pixel");
+    let now = service::now();
+    write(&root, "notes.txt", "from the phone\n");
+    dispatch(
+        &state,
+        Command::Stage {
+            repo: id,
+            paths: vec!["notes.txt".into()],
+        },
+    )
+    .await;
+
+    let wire = command_wire(
+        &key,
+        &device.id,
+        1,
+        now,
+        &Command::Commit {
+            repo: id,
+            message: "Add notes from the phone".to_string(),
+        },
+    );
+    let first = service::handle_sealed(&state, &device, &key, &wire).await;
+    let replayed = service::handle_sealed(&state, &device, &key, &wire).await;
+
+    assert!(first.is_some());
+    assert!(replayed.is_none(), "a replay was answered");
+    let g = git();
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+    let subjects: Vec<String> = r
+        .log(&gitpilot_lib::git::log::LogQuery {
+            rev: None,
+            skip: 0,
+            limit: 20,
+            search: None,
+            path: None,
+            content: None,
+            regex: false,
+            since: None,
+            until: None,
+        })
+        .await
+        .unwrap()
+        .commits
+        .into_iter()
+        .map(|c| c.subject)
+        .collect();
+    assert_eq!(
+        subjects
+            .iter()
+            .filter(|s| *s == "Add notes from the phone")
+            .count(),
+        1,
+        "the commit happened twice: {subjects:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_command_sealed_with_another_key_is_ignored() {
+    let (_w, _h, state, id, _root) = app().await;
+    let (device, key) = pair(&state, "Pixel");
+    let impostor = PairingKey::generate();
+
+    let wire = command_wire(
+        &impostor,
+        &device.id,
+        1,
+        service::now(),
+        &Command::Open { repo: id },
+    );
+
+    assert!(service::handle_sealed(&state, &device, &key, &wire)
+        .await
+        .is_none());
+}
+
+#[tokio::test]
+async fn a_phone_whose_clock_is_badly_wrong_is_ignored_but_a_slow_one_is_not() {
+    // Known issue #15: only the five-minute window was unit-tested. This is it at the service
+    // level, both ways round -- a phone that is behind and a phone that is ahead.
+    let (_w, _h, state, id, _root) = app().await;
+    let (device, key) = pair(&state, "Pixel");
+    let now = service::now();
+
+    for (seq, skew) in [(1, -600), (2, 600)] {
+        let wire = command_wire(
+            &key,
+            &device.id,
+            seq,
+            now + skew,
+            &Command::Open { repo: id },
+        );
+        assert!(
+            service::handle_sealed(&state, &device, &key, &wire)
+                .await
+                .is_none(),
+            "a clock {skew} seconds out was accepted"
+        );
+    }
+
+    // Four minutes out is a phone that never syncs its time, not an attack.
+    let wire = command_wire(&key, &device.id, 3, now - 240, &Command::Open { repo: id });
+    assert!(service::handle_sealed(&state, &device, &key, &wire)
+        .await
+        .is_some());
+}
+
+#[tokio::test]
+async fn a_changed_envelope_is_ignored() {
+    let (_w, _h, state, id, _root) = app().await;
+    let (device, key) = pair(&state, "Pixel");
+    let wire = command_wire(
+        &key,
+        &device.id,
+        1,
+        service::now(),
+        &Command::Open { repo: id },
+    );
+
+    // The relay could try either: moving the message to a new sequence number, or editing it.
+    let renumbered = wire.replace("\"seq\":1", "\"seq\":2");
+    assert_ne!(renumbered, wire);
+    assert!(service::handle_sealed(&state, &device, &key, &renumbered)
+        .await
+        .is_none());
+
+    let mut env: crypto::Envelope = serde_json::from_str(&wire).unwrap();
+    env.ct = format!("{}AA", &env.ct[..env.ct.len() - 2]);
+    let edited = serde_json::to_string(&env).unwrap();
+    assert!(service::handle_sealed(&state, &device, &key, &edited)
+        .await
+        .is_none());
+}
+
+#[tokio::test]
+async fn two_paired_devices_cannot_be_used_against_each_other() {
+    // Known issue #15: several computers in one phone app, and several phones on one computer.
+    // Each pairing has its own key, channel and device id, so a message from one is nothing to
+    // the other -- even though both are paired with this computer.
+    let (_w, _h, state, id, _root) = app().await;
+    let (phone, phone_key) = pair(&state, "Pixel");
+    let (tablet, tablet_key) = pair(&state, "Tablet");
+
+    assert_ne!(phone.id, tablet.id);
+    assert_ne!(phone.channel_id, tablet.channel_id);
+
+    let from_phone = command_wire(
+        &phone_key,
+        &phone.id,
+        1,
+        service::now(),
+        &Command::Open { repo: id },
+    );
+
+    // Same message, offered as if it had come in on the tablet's channel.
+    assert!(
+        service::handle_sealed(&state, &tablet, &tablet_key, &from_phone)
+            .await
+            .is_none()
+    );
+    // The phone's own channel still works, and the tablet's is untouched.
+    assert!(
+        service::handle_sealed(&state, &phone, &phone_key, &from_phone)
+            .await
+            .is_some()
+    );
+    assert_eq!(seen_device(&state, &tablet.id).unwrap().seq_in, 0);
+}
+
+#[tokio::test]
+async fn a_command_from_a_device_that_was_removed_is_ignored() {
+    // Re-pairing after Remove: the old key must be worth nothing, and this never reaches the
+    // keychain, because the device is gone from settings first.
+    let (_w, _h, state, id, _root) = app().await;
+    let (device, key) = pair(&state, "Pixel");
+    state
+        .update_settings(|s| s.remote.devices.retain(|d| d.id != device.id))
+        .unwrap();
+
+    let wire = command_wire(
+        &key,
+        &device.id,
+        1,
+        service::now(),
+        &Command::Open { repo: id },
+    );
+
+    assert!(service::handle_envelope(&state, &device.id, &wire)
+        .await
+        .is_none());
+}
+
+#[tokio::test]
+async fn re_pairing_gives_a_completely_different_channel() {
+    // So removing a phone and pairing it again cannot be eavesdropped on by whoever held the old
+    // key, and the relay sees an unrelated channel.
+    let first = PairingKey::generate();
+    let second = PairingKey::generate();
+
+    assert_ne!(first.channel_id(), second.channel_id());
+    assert_ne!(first.device_id(), second.device_id());
+    assert_ne!(first.pc_secret(), second.pc_secret());
+    assert_ne!(first.phone_secret(), second.phone_secret());
+}
+
+#[tokio::test]
+async fn a_newer_phone_asking_for_something_this_build_lacks_is_told_so() {
+    let (_w, _h, state, _id, _root) = app().await;
+    let (device, key) = pair(&state, "Pixel");
+
+    let wire = phone_sends(
+        &key,
+        &device.id,
+        1,
+        service::now(),
+        br#"{"cmd":"teleport","repo":1}"#,
+    );
+    let answer = service::handle_sealed(&state, &device, &key, &wire)
+        .await
+        .expect("an unknown command still gets an answer");
+
+    let reply = phone_reads(&key, &device.id, &answer);
+    assert_eq!(reply["ok"].as_bool(), Some(false));
+    assert!(
+        reply["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("doesn't understand"),
+        "{reply}"
+    );
+}
+
+#[tokio::test]
+async fn garbage_on_the_channel_is_dropped_without_an_answer() {
+    // Anyone can post to a relay channel; nothing that isn't an envelope should cost us a reply.
+    let (_w, _h, state, _id, _root) = app().await;
+    let (device, key) = pair(&state, "Pixel");
+
+    for body in ["", "{}", "not json at all", r#"{"v":1,"id":"x"}"#] {
+        assert!(
+            service::handle_sealed(&state, &device, &key, body)
+                .await
+                .is_none(),
+            "{body:?} was answered"
+        );
+    }
+}
+
+#[tokio::test]
+async fn forget_this_computer_is_answered_before_the_key_is_thrown_away() {
+    // Otherwise the phone taps Forget and never hears anything, so it can't tell whether it
+    // worked. The answer is sealed first, then the pairing goes.
+    let (_w, _h, state, _id, _root) = app().await;
+    let (device, key) = pair(&state, "Pixel");
+
+    let wire = command_wire(&key, &device.id, 1, service::now(), &Command::Unpair);
+    let answer = service::handle_sealed(&state, &device, &key, &wire)
+        .await
+        .expect("Forget must be answered");
+
+    let reply = phone_reads(&key, &device.id, &answer);
+    assert_eq!(reply["ok"].as_bool(), Some(true));
+    assert!(
+        reply["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("forgotten"),
+        "{reply}"
+    );
 }
