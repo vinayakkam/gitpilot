@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, GitMerge, History, Minus, Plus, RotateCcw } from "lucide-react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { AppError } from "@/bindings/AppError";
@@ -12,53 +12,34 @@ import { StatusGlyph } from "@/components/ui/StatusGlyph";
 import { api } from "@/lib/api";
 import { toAppError } from "@/lib/errors";
 import { absoluteTime, relativeTime } from "@/lib/format";
-import { layoutGraph } from "@/lib/graph";
+import { layoutTree } from "@/lib/tree";
 import { useStore } from "@/store/AppStore";
 
 const PAGE = 400;
-/** Horizontal distance between neighbouring commits, before zoom. */
-const STEP = 26;
-/** Vertical distance between lanes. */
-const LANE = 34;
-const TOP = 44;
-const PAD = 28;
-const ZOOMS = [0.5, 0.7, 1, 1.4, 2] as const;
+const PAD = 60;
+const ZOOMS = [0.4, 0.6, 1, 1.5, 2.2] as const;
 
-const COLORS = ["var(--accent)", "var(--added)", "var(--modified)", "var(--renamed)", "var(--conflict)", "var(--removed)", "var(--text-muted)"];
-const laneColor = (i: number) => COLORS[i % COLORS.length]!;
+const COLORS = ["var(--accent)", "var(--added)", "var(--renamed)", "var(--modified)", "var(--conflict)", "var(--removed)", "var(--file-style)", "var(--file-image)"];
+/** The trunk keeps the accent colour; every limb takes the next one along. */
+const limbColor = (i: number) => COLORS[i % COLORS.length]!;
 
-interface Node {
-  commit: CommitSummary;
-  /** Index from the oldest commit, which is also its place along the time axis. */
-  order: number;
-  lane: number;
-  color: number;
-  merge: boolean;
-}
-
-/** A day label above the first commit made on that day, so the axis means something. */
-function ticks(nodes: Node[]): { x: number; label: string }[] {
-  const out: { x: number; label: string }[] = [];
-  let last = "";
-  for (const n of nodes) {
-    const day = new Date(n.commit.authorTime * 1000).toDateString();
-    if (day === last) continue;
-    last = day;
-    const d = new Date(n.commit.authorTime * 1000);
-    out.push({ x: n.order, label: d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) });
-  }
-  return out;
-}
+/** How thick a limb carrying `weight` commits is drawn. Thick trunk, thin twigs. */
+const thickness = (weight: number) => Math.min(7, 1.4 + Math.log2(weight + 1) * 0.85);
 
 /**
- * The repository as a map rather than a list.
+ * The repository as a tree that actually branches.
  *
- * History already answers "what happened, newest first", and a graph drawn down the side of that
- * list can only ever be a decoration on it. This turns the picture on its side: time runs left to
- * right along an axis with dates on it, every branch is a lane of its own stacked down the view,
- * and the lines between the dots are the parent links. The shape of a release -- a long trunk, a
- * side branch that ran for a week, four merges in one afternoon -- is then something you can take
- * in at a glance instead of reconstructing from forty rows.
+ * Every Git client draws the same picture: parallel vertical lanes, one commit per row, newest
+ * first. That is a list with a drawing down the side of it, and History already is that list.
+ * This answers a different question -- what shape did the work take -- and a shape is a picture,
+ * so it is drawn as one.
+ *
+ * The first commit is the root at the bottom. Following first parents gives a real tree, and each
+ * commit hands its children a share of the angle it has to give away in proportion to how much
+ * work hangs off them, so the trunk carries the bulk of the history more or less straight up and
+ * everything else leaves it at an angle and thins as it goes. A merge is the limb curving back
+ * into the trunk, which is what a merge is. Thickness is the size of the subtree, so you can see
+ * at a glance where the work went.
  */
 export function GraphView() {
   const { activeRepo, revision, setHistoryJump, setSection, notify } = useStore();
@@ -73,15 +54,12 @@ export function GraphView() {
   const [detail, setDetail] = useState<CommitDetail | null>(null);
   const [detailError, setDetailError] = useState<AppError | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(false);
 
   const zoom = ZOOMS[zoomStep] ?? 1;
-  const step = STEP * zoom;
 
   useEffect(() => {
     setLimit(PAGE);
     setSelected(null);
-    atEnd.current = false;
   }, [id]);
 
   useEffect(() => {
@@ -111,78 +89,56 @@ export function GraphView() {
     api
       .commitGet(id, selected)
       .then((d) => live && setDetail(d))
-      .catch((e) => live && setDetailError(toAppError(e)))
-      .finally(() => undefined);
+      .catch((e) => live && setDetailError(toAppError(e)));
     return () => {
       live = false;
     };
   }, [id, selected, revision]);
 
-  // Lanes come from the same layout History uses, so the two can never disagree about the
-  // repository's shape; only the direction they are drawn in differs.
-  const nodes = useMemo<Node[]>(() => {
-    if (!commits) return [];
-    const rows = layoutGraph(commits);
-    const n = commits.length;
-    return commits.map((commit, i) => {
-      const row = rows[i];
-      return {
-        commit,
-        order: n - 1 - i,
-        lane: row?.col ?? 0,
-        color: row?.color ?? 0,
-        merge: commit.parents.length > 1,
-      };
-    });
-  }, [commits]);
+  const tree = useMemo(() => layoutTree(commits ?? []), [commits]);
+  const byHash = useMemo(() => new Map((commits ?? []).map((c) => [c.hash, c])), [commits]);
 
-  const byHash = useMemo(() => new Map(nodes.map((n) => [n.commit.hash, n])), [nodes]);
-  const lanes = useMemo(() => nodes.reduce((m, n) => Math.max(m, n.lane + 1), 1), [nodes]);
-  const axis = useMemo(() => ticks(nodes), [nodes]);
+  const at = useCallback(
+    (hash: string) => {
+      const p = tree.places.get(hash);
+      return p ? { x: PAD + p.x * zoom, y: PAD + p.y * zoom, place: p } : null;
+    },
+    [tree, zoom],
+  );
 
-  const x = useCallback((order: number) => PAD + order * step, [step]);
-  const y = (lane: number) => TOP + lane * LANE;
-  const width = PAD * 2 + Math.max(1, nodes.length) * step;
-  const height = TOP + lanes * LANE + PAD;
+  const width = PAD * 2 + tree.width * zoom;
+  const height = PAD * 2 + tree.height * zoom;
 
-  // Newest is on the right, where time ends; start there so the latest work is what you see.
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (!el || nodes.length === 0 || atEnd.current) return;
-    el.scrollLeft = el.scrollWidth;
-    atEnd.current = true;
-  }, [nodes.length]);
-
-  const move = (delta: number) => {
-    const i = nodes.findIndex((n) => n.commit.hash === selected);
-    const next = nodes[Math.min(nodes.length - 1, Math.max(0, (i === -1 ? 0 : i) + delta))];
-    if (!next) return;
-    setSelected(next.commit.hash);
-    const el = scroller.current;
-    const px = x(next.order);
-    if (el && (px < el.scrollLeft + 60 || px > el.scrollLeft + el.clientWidth - 60)) {
-      el.scrollLeft = px - el.clientWidth / 2;
+  /** Branch tips that carry a name: a limb is worth more when you can see what it is. */
+  const labels = useMemo(() => {
+    const out: { commit: CommitSummary; limb: number }[] = [];
+    for (const c of commits ?? []) {
+      const place = tree.places.get(c.hash);
+      if (!place || c.refs.length === 0) continue;
+      out.push({ commit: c, limb: place.limb });
     }
-  };
+    return out;
+  }, [commits, tree]);
 
   if (error) return <ErrorNotice className="m-3" error={error} />;
   if (!commits) return <Spinner label="Reading the history" />;
   if (commits.length === 0) {
     return (
       <EmptyState icon={<GitMerge size={22} />} title="Nothing to draw yet">
-        Make your first commit and it will appear here.
+        Make your first commit and it will grow from here.
       </EmptyState>
     );
   }
 
   const shown = byHash.get(hovered ?? selected ?? "") ?? null;
+  const shownPlace = shown ? tree.places.get(shown.hash) : null;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-sm text-muted">
         <span>
-          {commits.length} commit{commits.length === 1 ? "" : "s"} · {lanes} lane{lanes === 1 ? "" : "s"} · oldest left,
-          newest right
+          {commits.length} commit{commits.length === 1 ? "" : "s"} on {tree.limbCount} branch
+          {tree.limbCount === 1 ? "" : "es"} · the first commit is the root, the thickest limb is where the work went
         </span>
         <span className="flex-1" />
         <IconButton label="Zoom out" icon={<Minus size={14} />} size="sm" disabled={zoomStep === 0} onClick={() => setZoomStep((z) => Math.max(0, z - 1))} />
@@ -191,117 +147,125 @@ export function GraphView() {
         <IconButton label="Reset zoom" icon={<RotateCcw size={14} />} size="sm" onClick={() => setZoomStep(2)} />
       </div>
 
-      <div
-        ref={scroller}
-        role="group"
-        aria-label="Commit map"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-            e.preventDefault();
-            // Right means later in time, which is earlier in the list.
-            move(e.key === "ArrowRight" ? -1 : 1);
-          }
-        }}
-        className="flex min-h-0 flex-1 items-center overflow-auto outline-none"
-      >
-        {/* Centred while the map is shorter than the view, scrolled once it isn't. */}
+      <div ref={scroller} role="group" aria-label="Commit tree" tabIndex={0} className="flex min-h-0 flex-1 justify-center overflow-auto outline-none">
         <svg width={width} height={height} className="shrink-0" style={{ display: "block" }}>
-          {/* The time axis: a day's first commit gets a tick and a date. */}
-          {axis.map((t) => (
-            <g key={t.x}>
-              <line x1={x(t.x)} y1={TOP - 16} x2={x(t.x)} y2={height - PAD} stroke="var(--border)" strokeWidth={1} strokeDasharray="2 4" />
-              <text x={x(t.x) + 3} y={16} fill="var(--text-faint)" fontSize={10}>
-                {t.label}
-              </text>
-            </g>
-          ))}
-
-          {/* Parent links. Drawn first so the dots sit on top of them. */}
-          {nodes.map((n) =>
-            n.commit.parents.map((p, pi) => {
-              const parent = byHash.get(p);
-              if (!parent) return null;
-              const x1 = x(parent.order);
-              const y1 = y(parent.lane);
-              const x2 = x(n.order);
-              const y2 = y(n.lane);
-              const mid = (x1 + x2) / 2;
-              // The second parent of a merge keeps the branch's own colour on the way in.
-              const color = laneColor(pi === 0 ? n.color : parent.color);
-              return (
-                <path
-                  key={`${n.commit.hash}-${p}`}
-                  d={y1 === y2 ? `M${x1} ${y1}H${x2}` : `M${x1} ${y1}C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}`}
-                  stroke={color}
-                  strokeWidth={1.75}
-                  fill="none"
-                  opacity={0.9}
-                />
-              );
-            }),
-          )}
-
-          {nodes.map((n) => {
-            const active = n.commit.hash === selected;
-            const cx = x(n.order);
-            const cy = y(n.lane);
-            const refs = n.commit.refs;
+          {/* The limbs: one segment per commit, drawn as thick as the work hanging off it. */}
+          {tree.limbs.map((l) => {
+            const from = at(l.from);
+            const to = at(l.to);
+            if (!from || !to) return null;
+            const mid = (from.y + to.y) / 2;
             return (
-              <g key={n.commit.hash}>
-                {/* A generous invisible target: the dots are small on purpose. */}
+              <path
+                key={`${l.from}-${l.to}`}
+                d={`M${from.x} ${from.y}C${from.x} ${mid} ${to.x} ${mid} ${to.x} ${to.y}`}
+                stroke={limbColor(l.limb)}
+                strokeWidth={thickness(l.weight) * Math.min(1.6, Math.max(0.7, zoom))}
+                strokeLinecap="round"
+                fill="none"
+              />
+            );
+          })}
+
+          {/* A merge: the limb curving back into the trunk, drawn lighter so the limb it
+              belongs to still reads as the way the work went. */}
+          {tree.joins.map((j) => {
+            const from = at(j.from);
+            const to = at(j.to);
+            if (!from || !to) return null;
+            const mid = (from.y + to.y) / 2;
+            return (
+              <path
+                key={`join-${j.from}-${j.to}`}
+                d={`M${from.x} ${from.y}C${from.x} ${mid} ${to.x} ${mid} ${to.x} ${to.y}`}
+                stroke={limbColor(j.limb)}
+                strokeWidth={1.6}
+                strokeDasharray="4 3"
+                strokeLinecap="round"
+                fill="none"
+                opacity={0.85}
+              />
+            );
+          })}
+
+          {commits.map((c) => {
+            const p = at(c.hash);
+            if (!p) return null;
+            const merge = c.parents.length > 1;
+            const active = c.hash === selected;
+            const color = limbColor(p.place.limb);
+            const r = p.place.tip ? 5 : merge ? 4.5 : 3.5;
+            return (
+              <g key={c.hash}>
                 <circle
-                  cx={cx}
-                  cy={cy}
-                  r={Math.max(9, step / 2)}
+                  cx={p.x}
+                  cy={p.y}
+                  r={Math.max(9, 13 * zoom)}
                   fill="transparent"
                   className="cursor-pointer"
-                  onClick={() => setSelected(n.commit.hash)}
-                  onMouseEnter={() => setHovered(n.commit.hash)}
-                  onMouseLeave={() => setHovered((h) => (h === n.commit.hash ? null : h))}
+                  onClick={() => setSelected(c.hash)}
+                  onMouseEnter={() => setHovered(c.hash)}
+                  onMouseLeave={() => setHovered((h) => (h === c.hash ? null : h))}
                 />
-                {active && <circle cx={cx} cy={cy} r={9} fill="none" stroke={laneColor(n.color)} strokeWidth={1.5} opacity={0.8} />}
+                {active && <circle cx={p.x} cy={p.y} r={11} fill="none" stroke={color} strokeWidth={1.5} opacity={0.9} />}
                 <circle
-                  cx={cx}
-                  cy={cy}
-                  r={n.merge ? 4 : 5}
-                  fill={n.merge ? "var(--surface)" : laneColor(n.color)}
-                  stroke={laneColor(n.color)}
-                  strokeWidth={n.merge ? 2.5 : 0}
+                  cx={p.x}
+                  cy={p.y}
+                  r={r}
+                  fill={merge ? "var(--surface)" : color}
+                  stroke={color}
+                  strokeWidth={merge ? 2.2 : 0}
                   pointerEvents="none"
                 />
-                {refs.length > 0 && (
-                  <text x={cx} y={cy - 12} fill={laneColor(n.color)} fontSize={10} fontWeight={600} textAnchor="middle" pointerEvents="none">
-                    {refs[0]}
-                    {refs.length > 1 ? ` +${refs.length - 1}` : ""}
-                  </text>
-                )}
               </g>
+            );
+          })}
+
+          {/* Names where they point, on the side the limb leans. */}
+          {labels.map(({ commit, limb }) => {
+            const p = at(commit.hash);
+            if (!p) return null;
+            const left = p.x > width / 2;
+            return (
+              <text
+                key={`label-${commit.hash}`}
+                x={left ? p.x - 9 : p.x + 9}
+                y={p.y + 4}
+                textAnchor={left ? "end" : "start"}
+                fill={limbColor(limb)}
+                fontSize={11}
+                fontWeight={600}
+                pointerEvents="none"
+              >
+                {commit.refs[0]}
+                {commit.refs.length > 1 ? ` +${commit.refs.length - 1}` : ""}
+              </text>
             );
           })}
         </svg>
       </div>
 
-      {/* One strip below, not a panel beside: the map keeps the full width it needs. */}
+      {/* One strip below, not a panel beside: the tree keeps the full width it needs. */}
       <div className="min-h-[104px] shrink-0 border-t border-border bg-surface px-3 py-2">
         {detailError ? (
           <ErrorNotice error={detailError} compact />
         ) : !shown ? (
-          <p className="text-base text-muted">Hover a dot to see what it is, click one to see what it changed.</p>
+          <p className="text-base text-muted">Hover a commit to see what it is, click one to see what it changed.</p>
         ) : (
           <div className="flex gap-4">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-base font-medium">{shown.commit.subject}</p>
+              <p className="truncate text-base font-medium">{shown.subject}</p>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
-                <code className="rounded-sm bg-surface-2 px-1.5 py-0.5 font-mono text-xs">{shown.commit.shortHash}</code>
-                <span>{shown.commit.authorName}</span>
-                <span title={absoluteTime(shown.commit.authorTime)}>{relativeTime(shown.commit.authorTime)}</span>
-                {shown.merge && <Badge tone="accent">Merge</Badge>}
-                {shown.commit.refs.map((r) => (
+                <code className="rounded-sm bg-surface-2 px-1.5 py-0.5 font-mono text-xs">{shown.shortHash}</code>
+                <span>{shown.authorName}</span>
+                <span title={absoluteTime(shown.authorTime)}>{relativeTime(shown.authorTime)}</span>
+                {shown.parents.length > 1 && <Badge tone="accent">Merge</Badge>}
+                {shownPlace && shownPlace.weight > 1 && <span>{shownPlace.weight - 1} commits grew from here</span>}
+                {shown.refs.map((r) => (
                   <Badge key={r}>{r}</Badge>
                 ))}
               </p>
-              {detail && detail.summary.hash === shown.commit.hash && (
+              {detail && detail.summary.hash === shown.hash && (
                 <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5">
                   {detail.files.slice(0, 6).map((f) => (
                     <li key={f.path} className="flex items-center gap-1.5 text-sm" title={f.path}>
@@ -318,7 +282,7 @@ export function GraphView() {
                 size="sm"
                 icon={<History size={14} />}
                 onClick={() => {
-                  setHistoryJump(shown.commit.hash);
+                  setHistoryJump(shown.hash);
                   setSection("history");
                 }}
               >
@@ -329,7 +293,7 @@ export function GraphView() {
                 icon={<Copy size={14} />}
                 size="sm"
                 onClick={() => {
-                  void writeText(shown.commit.hash)
+                  void writeText(shown.hash)
                     .then(() => notify({ tone: "success", title: "Hash copied" }))
                     .catch(() => notify({ tone: "error", title: "Couldn't copy the hash" }));
                 }}
@@ -339,7 +303,7 @@ export function GraphView() {
         )}
         {hasMore && (
           <Button className="mt-1.5" size="sm" variant="ghost" onClick={() => setLimit((l) => l + PAGE)}>
-            Draw older commits
+            Grow the older commits
           </Button>
         )}
       </div>

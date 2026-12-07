@@ -60,13 +60,13 @@ beforeEach(() => {
 const inStore = (ui: React.ReactNode) => render(<AppStoreProvider>{ui}</AppStoreProvider>);
 
 describe("GraphView", () => {
-  it("draws the repository as a map, not a list of rows", async () => {
+  it("draws the repository as a tree, not a list of rows", async () => {
     const { container } = inStore(<GraphView />);
 
     expect(await screen.findByText(/4 commits/)).toBeInTheDocument();
-    // Two lanes, because the side branch runs beside main until the merge.
-    expect(screen.getByText(/2 lanes/)).toBeInTheDocument();
-    expect(screen.getByText(/oldest left, newest right/)).toBeInTheDocument();
+    // Two limbs: the trunk, and the side branch that leaves it and is merged back.
+    expect(screen.getByText(/2 branches/)).toBeInTheDocument();
+    expect(screen.getByText(/the first commit is the root/)).toBeInTheDocument();
     // A dot and a hit target per commit, and a line per parent link.
     await waitFor(() => expect(container.querySelectorAll("circle").length).toBeGreaterThanOrEqual(8));
     expect(container.querySelectorAll("path").length).toBeGreaterThanOrEqual(4);
@@ -97,7 +97,7 @@ describe("GraphView", () => {
     expect(screen.getByText("100%")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
-    expect(screen.getByText("70%")).toBeInTheDocument();
+    expect(screen.getByText("60%")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Reset zoom" }));
     expect(screen.getByText("100%")).toBeInTheDocument();
