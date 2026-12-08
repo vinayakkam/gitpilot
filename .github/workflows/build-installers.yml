@@ -22,6 +22,7 @@ jobs:
   windows:
     name: Windows (MSI + EXE)
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -85,12 +86,21 @@ jobs:
   linux:
     name: Linux (deb, AppImage, Arch/CachyOS)
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: System libraries
+        # Ubuntu's mirror on the runner can crawl: this step is two and a half minutes when the
+        # mirror is well, and has sat at twenty-seven with no end in sight when it is not. A
+        # stall should be a quick failure somebody can re-run, not an hour of a runner watching
+        # a download that isn't moving.
+        timeout-minutes: 12
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          APT_OPTS: -o Acquire::Retries=3 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
+          sudo apt-get $APT_OPTS update
+          sudo apt-get $APT_OPTS install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
             libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev build-essential file \
             pacman-package-manager libarchive-tools zstd fakeroot
       - uses: actions/setup-node@v4
