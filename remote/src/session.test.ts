@@ -54,14 +54,23 @@ async function advance(ms: number) {
   }
   for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
 }
+/** A real wait, kept from before the timers were faked, so the loop below can use one. */
+const realSetTimeout = globalThis.setTimeout;
+const realSleep = (ms: number) => new Promise((r) => realSetTimeout(r, ms));
+
 /**
- * Waits for the nth post, in small steps. Sealing an envelope is real crypto, so the
- * post can land several turns in; the clock has to creep forward too, because the
- * client awaits a timer before it sends.
+ * Waits for the nth post, in small steps.
+ *
+ * Two clocks have to move. The fake one, because the client awaits a timer before it sends;
+ * and the real one, because sealing an envelope is real crypto on a real thread pool, and no
+ * number of microtask turns will finish work that hasn't come back from it yet. Yielding only
+ * to microtasks passes on a quick machine and fails on a loaded CI runner, which is exactly
+ * the kind of test that gets re-run until it is green and then trusted.
  */
 async function untilPosted(posted: unknown[], n: number) {
-  for (let waited = 0; waited < 5_000 && posted.length < n; waited += 50) {
-    for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
+  const deadline = Date.now() + 20_000;
+  while (posted.length < n && Date.now() < deadline) {
+    await realSleep(5);
     await vi.advanceTimersByTimeAsync(50);
   }
   if (posted.length < n) throw new Error(`only ${posted.length} of ${n} posts arrived`);
