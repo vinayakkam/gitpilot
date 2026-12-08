@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.8.3 — unreleased
+
+### It installs them now
+- **Claude Code and OpenCode install from inside GitPilot.** Settings → Command line and MCP has
+  an Install it button for each. It installs the tool globally with npm, for your user, then runs
+  the tool to prove it is really there — a package manager that says it worked and a command that
+  doesn't run are two different things, and the second is the one you would meet later.
+- **On Windows, Node.js installs first if you haven't got it**, with winget, which is on every
+  supported Windows. GitPilot then looks for npm where an installer puts it rather than trusting
+  the PATH this process started with — that PATH is from before the install and will not have
+  changed. On Linux it says what to install instead: a Git client should not be installing system
+  packages behind sudo.
+- **MCP servers are added and removed for real.** Name it, say what starts it, and GitPilot tells
+  the tool through that tool's own `mcp add` — never by rewriting a configuration file that
+  belongs to somebody else's program. Each server in the list has a button to take it back out.
+- **GitPilot registers itself** with one button, as the read-only MCP server “gitpilot”.
+- **Every step is shown twice**: the command before it runs, and the command with its output
+  afterwards, successful or not. An install that stops half way says which half, so you can
+  finish it in a terminal yourself.
+- The name and the arguments you type are checked in the backend before anything starts, there is
+  no shell anywhere in this (a fixed argument vector, always), and an install is given ten minutes
+  before GitPilot stops waiting on it.
+
 ## 0.8.2 — unreleased
 
 ### Graph is gone

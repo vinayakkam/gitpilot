@@ -45,6 +45,7 @@ import type { FileAttribution } from "@/bindings/FileAttribution";
 import type { CreditSweep } from "@/bindings/CreditSweep";
 import type { CodingTool } from "@/bindings/CodingTool";
 import type { ExtendStatus } from "@/bindings/ExtendStatus";
+import type { InstallReport } from "@/bindings/InstallReport";
 import type { NewMcpServer } from "@/bindings/NewMcpServer";
 import type { PlanStep } from "@/bindings/PlanStep";
 import type { TreeEntry } from "@/bindings/TreeEntry";
@@ -153,6 +154,13 @@ export const api = {
   extendStatus: () => invoke<ExtendStatus>("extend_status"),
   /** What setting one MCP server up would do, step by step. Shows; doesn't do (0.8.5 does). */
   extendPlan: (tool: CodingTool, server: NewMcpServer) => invoke<PlanStep[]>("extend_plan", { tool, server }),
+  /** Installs a coding tool, bringing Node.js with it on Windows when npm is missing. */
+  extendInstall: (tool: CodingTool) => invoke<InstallReport[]>("extend_install", { tool }),
+  /** Tells one tool about one MCP server, through that tool's own command. */
+  extendMcpAdd: (tool: CodingTool, server: NewMcpServer) => invoke<InstallReport>("extend_mcp_add", { tool, server }),
+  extendMcpRemove: (tool: CodingTool, name: string) => invoke<InstallReport>("extend_mcp_remove", { tool, name }),
+  /** Registers GitPilot itself with one tool, as the MCP server it offers. */
+  extendRegisterSelf: (tool: CodingTool) => invoke<InstallReport>("extend_register_self", { tool }),
   creditScan: (id: number, base: string | null) => invoke<CreditSweep>("credit_scan", { id, base }),
   /** Rewrites those commits' messages without the credit lines. Returns the backup made first. */
   creditStrip: (id: number, base: string | null, hashes: string[], confirmedPushed: boolean) =>

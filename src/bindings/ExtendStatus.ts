@@ -14,8 +14,4 @@ mcpTools: Array<PlanStep>,
 /**
  * The name GitPilot registers itself under.
  */
-serverName: string, 
-/**
- * The release that turns all of this from a plan into a feature.
- */
-arrivesIn: string, };
+serverName: string, };
