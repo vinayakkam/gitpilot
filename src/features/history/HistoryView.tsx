@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Code, Copy, FileClock, GitCommitHorizontal, GitCompare, GitFork, GitMerge, History, LifeBuoy, ListOrdered, RotateCcw, ScanSearch, SlidersHorizontal, Sparkles, Tag as TagIcon, Undo2, X } from "lucide-react";
+import { Code, Copy, Eraser, FileClock, GitCommitHorizontal, GitCompare, GitFork, GitMerge, History, LifeBuoy, ListOrdered, RotateCcw, ScanSearch, SlidersHorizontal, Sparkles, Tag as TagIcon, Undo2, X } from "lucide-react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { AppError } from "@/bindings/AppError";
 import type { CommitDetail } from "@/bindings/CommitDetail";
@@ -25,6 +25,7 @@ import { CompareFilesDialog, type CompareTarget } from "@/features/compare/Compa
 import { ExplainDialog, type ExplainRequest } from "@/features/assistant/ExplainDialog";
 import { BlameView } from "./BlameView";
 import { SignatureBadge } from "./SignatureBadge";
+import { CreditCleanupDialog } from "@/features/explorer/CreditCleanupDialog";
 import { EditCommitsDialog } from "./EditCommitsDialog";
 import { ResetDialog } from "./ResetDialog";
 import { undoLastCommit } from "@/features/changes/CommitComposer";
@@ -174,6 +175,7 @@ export function HistoryView() {
   const [compare, setCompare] = useState<CompareTarget | null>(null);
   const [blame, setBlame] = useState<{ path: string; rev: string | null } | null>(null);
   const [editFrom, setEditFrom] = useState<{ base: string | null; from: string } | null>(null);
+  const [credits, setCredits] = useState(false);
   const [resetTo, setResetTo] = useState<{ hash: string; label: string } | null>(null);
   const integrate = useIntegrate();
   const openUndo = async () => {
@@ -335,6 +337,12 @@ export function HistoryView() {
                   return !v;
                 })
               }
+            />
+            <IconButton
+              label="Remove agent credits from commit messages…"
+              icon={<Eraser size={14} />}
+              disabled={status?.state !== "normal"}
+              onClick={() => setCredits(true)}
             />
           </div>
           {advanced && (
@@ -555,6 +563,7 @@ export function HistoryView() {
       <BlameView target={blame} onClose={() => setBlame(null)} />
       <ExplainDialog request={explain} onClose={() => setExplain(null)} />
       <EditCommitsDialog target={editFrom} onClose={() => setEditFrom(null)} />
+      {credits && <CreditCleanupDialog onClose={() => setCredits(false)} />}
       <ResetDialog target={resetTo} onClose={() => setResetTo(null)} />
       <ConfirmDialog
         open={undo !== null}

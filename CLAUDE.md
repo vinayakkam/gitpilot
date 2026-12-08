@@ -290,14 +290,32 @@ Key decisions:
   only when `settings.desktopNotifications`; capability grants is-permission-granted, request-permission, notify.
 - Fun mode: `useFunGate().gate(kind, run)` wraps an action; scenes in `features/fun/FunGate.tsx` use tokens only
   and always offer a skip button.
-- `src/lib/tree.ts` is the Graph layout: the first-parent DAG as a real tree (second parents are drawn
-  afterwards as joins), each commit sharing out its angle by subtree weight, thickness from weight, a
-  hash-derived wobble so the same repository always draws the same way. It is deliberately **not** the
-  lane layout: `lib/graph.ts` stays History's. Each commit is placed once, because git can hand back a
-  duplicate and a walk that trusted its input would hang.
+- `src/lib/tree.ts` (0.8.1) is the Graph layout, and the one rule that matters is that the child
+  carrying the most work keeps the **middle** of its parent's wedge: share the wedge out in order
+  instead and the trunk drifts a fraction at every branch, which is what made the 0.8.0 tree lie
+  down across the page. Wedges nest, so limbs cannot cross; a branch's swing is capped in pixels
+  (`ARC_LIMIT`) rather than degrees, because the same angle is a few pixels near the root and half
+  the page near the crown; a limb eases towards its wedge (`EASE`) instead of jumping, or it leaves
+  sideways and runs parallel; and a quiet commit is a short step while a branch, merge or name gets
+  a full one (`stepLength`), or a mostly-linear history draws as a flagpole. `lib/graph.ts` stays
+  History's lane layout, deliberately separate. Second parents are drawn afterwards as joins, and
+  each commit is placed once, because git can hand back a duplicate and a walk that trusted its
+  input would hang.
 - Remote control has one switch per command per device (`RemoteAllow`, `Need::ALL`). `Need::asks()` is
   only the three that cannot be undone; the other four refuse on the spot when off, because the user
   already answered by turning them off.
+- Agent credits (`git/attribution.rs`): `file_attribution` classifies the file first
+  (`AttributionGap`) -- no commits, never committed, missing, binary, submodule, empty -- because
+  `fatal: no such path 'x' in HEAD` is the same message for a brand-new file and for a typo, and
+  only one of those deserves a red box. `credit_scan` / `credit_strip` take agent credit lines back
+  out of commit messages through `rebase_interactive`, so the backup ref and every safety check are
+  the ones Edit commits already uses; `Signed-off-by` is never a credit.
+- `src-tauri/src/extend.rs` is the 0.8.5 command-line and MCP installer, and today it **only reads**:
+  where the launcher would go, whether that directory is on PATH, where each host keeps its MCP
+  servers. Every step the install will take is a `PlanStep` the Settings page already shows.
+- The sidebar's sections come from `arrangeSections` (`components/layout/Sidebar.tsx`) over
+  `settings.sidebar`: a section nobody arranged keeps its default place rather than being flung to
+  the end, and the section currently open is never hidden out from under the user.
 - The attribution check reads commits, never code: trailers, bot addresses and product author names
   (`git/attribution.rs`). A repository with no such lines reads as entirely human, which is correct.
 - File-format colours are tokens (`--file-code`, `--file-markup`, …); the icon carries the meaning, so

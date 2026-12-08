@@ -97,16 +97,49 @@ describe("GraphView", () => {
     expect(screen.getByText("100%")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
-    expect(screen.getByText("60%")).toBeInTheDocument();
+    expect(screen.getByText("70%")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Reset zoom" }));
     expect(screen.getByText("100%")).toBeInTheDocument();
+  });
+
+  it("lights up the path a commit grew along, and leaves the rest of the tree dim", async () => {
+    const { container } = inStore(<GraphView />);
+    await screen.findByText(/4 commits/);
+
+    // Nothing is picked, so nothing is dimmed.
+    const dimmedBefore = [...container.querySelectorAll("[data-limb]")].filter(
+      (g) => Number(g.getAttribute("opacity")) < 1,
+    );
+    expect(dimmedBefore).toHaveLength(0);
+
+    const targets = container.querySelectorAll('circle[fill="transparent"]');
+    // The merge is the newest commit; its path back to the root is main, not the side branch.
+    fireEvent.click(targets[0]!);
+
+    // Everything that is not on that path is faded back, so the path itself reads as a path.
+    await waitFor(() => {
+      const dimmed = [...container.querySelectorAll("[data-limb]")].filter(
+        (g) => Number(g.getAttribute("opacity")) < 1,
+      );
+      expect(dimmed.length).toBeGreaterThan(0);
+    });
+  });
+
+  it("puts a leaf on every branch tip", async () => {
+    const { container } = inStore(<GraphView />);
+    await screen.findByText(/4 commits/);
+
+    // Two tips here: the merge (newest on main) and the side branch's own last commit, which is
+    // the merge's second parent and so has nothing growing above it on first parents.
+    const leaves = container.querySelectorAll('g[transform^="translate"]');
+    expect(leaves.length).toBeGreaterThanOrEqual(2);
   });
 
   it("says so when there is nothing to draw", async () => {
     api.log.mockResolvedValue({ commits: [], hasMore: false });
     inStore(<GraphView />);
 
-    expect(await screen.findByText("Nothing to draw yet")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing has grown yet")).toBeInTheDocument();
   });
 });

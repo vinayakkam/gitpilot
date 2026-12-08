@@ -105,21 +105,27 @@ export function Checkbox({
   onChange,
   label,
   className,
+  disabled,
+  labelHidden,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   label: ReactNode;
   className?: string;
+  disabled?: boolean;
+  /** Keeps the label for screen readers where the row around the box already says what it is. */
+  labelHidden?: boolean;
 }) {
   return (
-    <label className={cx("flex items-start gap-2 text-base", className)}>
+    <label className={cx("flex items-start gap-2 text-base", disabled && "opacity-50", className)}>
       <input
         type="checkbox"
         checked={checked}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
         className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-[var(--accent)]"
       />
-      <span>{label}</span>
+      <span className={labelHidden ? "sr-only" : undefined}>{label}</span>
     </label>
   );
 }

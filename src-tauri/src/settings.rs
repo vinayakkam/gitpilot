@@ -157,6 +157,36 @@ pub struct ToolsSettings {
     pub merge_tool: String,
 }
 
+/// What the sidebar shows, and in what order.
+///
+/// The ids are the sections' own (`overview`, `changes`, …), kept as strings because the list
+/// of sections belongs to the frontend: a section GitPilot no longer has is simply ignored, and
+/// one it has gained appears in its default place without anybody having to migrate a file.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct SidebarSettings {
+    /// Sections in the order the user put them. Any not listed keep their default place.
+    pub order: Vec<String>,
+    /// Sections the user hid. The one in front is always shown anyway, so nobody gets stuck.
+    pub hidden: Vec<String>,
+    /// The "Workspace" / "Collaborate" / "Help" headings.
+    pub show_groups: bool,
+    /// The number of changed files beside Changes.
+    pub show_counts: bool,
+}
+
+impl Default for SidebarSettings {
+    fn default() -> Self {
+        Self {
+            order: Vec::new(),
+            hidden: Vec::new(),
+            show_groups: true,
+            show_counts: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]
@@ -314,6 +344,9 @@ pub struct Settings {
     /// Accent colour: a preset name from `ACCENT_PRESETS` or a custom `#rrggbb`.
     pub accent: String,
     pub density: Density,
+    /// What the sidebar shows, and in what order.
+    #[serde(default)]
+    pub sidebar: SidebarSettings,
     pub diff_mode: DiffMode,
     pub syntax_highlighting: bool,
     /// Explicit git executable; empty = auto-detect.
@@ -376,6 +409,7 @@ impl Default for Settings {
             theme: Theme::System,
             accent: "blue".into(),
             density: Density::Comfortable,
+            sidebar: SidebarSettings::default(),
             diff_mode: DiffMode::Unified,
             syntax_highlighting: true,
             git_path: String::new(),
@@ -474,6 +508,17 @@ impl Settings {
             return Err(AppError::invalid(
                 "Choose how often to fetch: off, every 15 or 30 seconds, or every 1, 5, 15 or 30 minutes.",
             ));
+        }
+        if self.sidebar.order.len() > 40
+            || self.sidebar.hidden.len() > 40
+            || self
+                .sidebar
+                .order
+                .iter()
+                .chain(self.sidebar.hidden.iter())
+                .any(|id| id.is_empty() || id.len() > 40)
+        {
+            return Err(AppError::invalid("Those sidebar settings aren't valid."));
         }
         if self.dismissed_tips.len() > 100
             || self

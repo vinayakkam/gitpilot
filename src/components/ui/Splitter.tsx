@@ -69,3 +69,61 @@ export function Splitter({ width, onChange, label }: { width: number; onChange: 
     </div>
   );
 }
+
+/** Height state for a resizable stacked panel, remembered per key. */
+export function usePanelHeight(key: string, initial: number, min: number, max: number) {
+  return usePanelWidth(`h.${key}`, initial, min, max);
+}
+
+/** Horizontal drag handle between two stacked panels. Keyboard: arrow keys resize. */
+export function HSplitter({
+  height,
+  onChange,
+  label,
+}: {
+  height: number;
+  onChange: (h: number) => void;
+  label: string;
+}) {
+  const start = useRef<{ y: number; h: number } | null>(null);
+  const [drag, setDrag] = useState(false);
+
+  useEffect(() => {
+    if (!drag) return;
+    const move = (e: PointerEvent) => {
+      if (start.current) onChange(start.current.h + (e.clientY - start.current.y));
+    };
+    const up = () => setDrag(false);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    document.body.style.cursor = "row-resize";
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.style.cursor = "";
+    };
+  }, [drag, onChange]);
+
+  return (
+    <div
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label={label}
+      aria-valuenow={Math.round(height)}
+      tabIndex={0}
+      onPointerDown={(e) => {
+        start.current = { y: e.clientY, h: height };
+        setDrag(true);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowUp") onChange(height - 16);
+        if (e.key === "ArrowDown") onChange(height + 16);
+      }}
+      className="group relative z-10 -my-[3px] h-[7px] shrink-0 cursor-row-resize"
+    >
+      <div
+        className={`my-auto h-px w-full transition-colors ${drag ? "bg-accent" : "bg-border group-hover:bg-border-strong"}`}
+      />
+    </div>
+  );
+}

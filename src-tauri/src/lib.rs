@@ -7,6 +7,7 @@ mod commands;
 pub mod db;
 pub mod editors;
 pub mod error;
+pub mod extend;
 pub mod git;
 pub mod github;
 pub mod github_pr;
@@ -119,6 +120,9 @@ pub fn run() {
             commands::history::file_blame,
             commands::history::file_timeline,
             commands::history::file_attribution,
+            commands::extend::extend_status,
+            commands::history::credit_scan,
+            commands::history::credit_strip,
             commands::changes::tree_list,
             commands::history::compare_files,
             commands::history::compare_file_diff,

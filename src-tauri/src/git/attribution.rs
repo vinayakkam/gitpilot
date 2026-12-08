@@ -14,8 +14,9 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use super::repo::Repo;
+use super::rewrite::{Backup, RebaseAction, RebaseStep};
 use super::validate as v;
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 
 /// What to look for, and what to call it. Matched against a lowercased haystack.
 const AGENTS: &[(&str, &[&str])] = &[
@@ -91,6 +92,59 @@ pub fn agent_for(author_name: &str, author_email: &str, message: &str) -> Option
     None
 }
 
+/// One person, however many ways they have signed their commits.
+///
+/// The same human is `Vinayak Kamath <v@example.com>` in one commit and `vinayakkam
+/// <v@example.com>` in the next, and listing them twice answers the question wrongly: it says
+/// two people wrote this file. Commits are therefore grouped by **who the address belongs
+/// to**, not by the name typed next to it.
+///
+/// The address is normalised the way the services that issue them actually work: case is
+/// ignored, a `+tag` suffix is part of nobody's identity, and GitHub's
+/// `1234567+octocat@users.noreply.github.com` is octocat. Git's own `.mailmap` is applied
+/// before this (`%aN`/`%aE`), so anyone who needs a mapping this cannot infer -- two different
+/// addresses, one person -- has the standard place to write it down.
+pub fn identity_key(name: &str, email: &str) -> String {
+    let email = email.trim().to_lowercase();
+    if email.is_empty() {
+        return format!("name:{}", name.trim().to_lowercase());
+    }
+    let (local, domain) = email.split_once('@').unwrap_or((email.as_str(), ""));
+    let mut local = local.split('+').next().unwrap_or(local).to_string();
+    // GitHub hands out `<id>+<login>@users.noreply.github.com`; the person is the login.
+    if domain.ends_with("users.noreply.github.com") {
+        if let Some((_, login)) = email.split('@').next().unwrap_or("").split_once('+') {
+            local = login.to_string();
+        }
+    }
+    format!("{local}@{domain}")
+}
+
+/// The better of two spellings of the same person's name: the one that looks like a name.
+///
+/// "Vinayak Kamath" over "vinayakkam", because a display name with a space in it is the one
+/// they chose for people to read.
+pub fn nicer_name(a: &str, b: &str) -> String {
+    if a.is_empty() {
+        return b.to_string();
+    }
+    if b.is_empty() {
+        return a.to_string();
+    }
+    let score = |n: &str| {
+        (
+            n.contains(' ') as u8,
+            n.chars().any(char::is_uppercase) as u8,
+            n.len(),
+        )
+    };
+    if score(b) > score(a) {
+        b.to_string()
+    } else {
+        a.to_string()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -104,10 +158,34 @@ pub struct AttributionShare {
     pub commits: u32,
 }
 
+/// Why there is nothing to account for. Blame answers one question -- who last touched each
+/// line of a text file that Git is tracking -- and a file can fail to be that in several
+/// ordinary ways. Each of them used to come back as `fatal: ...` in a red box, which told the
+/// user that GitPilot had broken rather than that the question didn't apply.
+#[derive(Debug, Clone, Copy, Serialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum AttributionGap {
+    /// The repository has no commits yet, so nothing has been credited to anyone.
+    NoCommits,
+    /// Not committed yet: new, or staged but never committed.
+    Untracked,
+    /// Tracked, but not in the working tree any more (deleted, or not checked out).
+    Missing,
+    /// Not text. Blame works on lines, and this file has none.
+    Binary,
+    /// Another repository mounted here. Its commits belong to it, not to this one.
+    Submodule,
+    /// A file with no lines in it at all.
+    Empty,
+}
+
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct FileAttribution {
+    /// Set when blame does not apply to this file; `shares` is then empty.
+    pub gap: Option<AttributionGap>,
     pub total_lines: u32,
     /// Lines whose commit says an agent had a hand in it.
     pub agent_lines: u32,
@@ -118,7 +196,15 @@ pub struct FileAttribution {
 }
 
 /// Splits `git log --no-walk` output of `<hash>\x1f<name>\x1f<email>\x1f<body>\x1e`.
-pub fn parse_commits(raw: &str) -> HashMap<String, (String, Option<&'static str>)> {
+#[derive(Debug, Clone, PartialEq)]
+pub struct CommitWho {
+    pub name: String,
+    /// Who the address says this is; commits that share one are one person.
+    pub key: String,
+    pub agent: Option<&'static str>,
+}
+
+pub fn parse_commits(raw: &str) -> HashMap<String, CommitWho> {
     let mut out = HashMap::new();
     for record in raw.split('\x1e') {
         let record = record.trim_start_matches('\n');
@@ -133,47 +219,65 @@ pub fn parse_commits(raw: &str) -> HashMap<String, (String, Option<&'static str>
         };
         out.insert(
             (*hash).to_string(),
-            ((*name).to_string(), agent_for(name, email, body)),
+            CommitWho {
+                name: (*name).to_string(),
+                key: identity_key(name, email),
+                agent: agent_for(name, email, body),
+            },
         );
     }
     out
 }
 
 /// Adds up a blame into shares, biggest first.
+///
+/// People are grouped by their address rather than by the name beside it, so one person who
+/// has committed under two spellings of their name is one line here, not two. An agent is
+/// grouped by the agent's name, since that is the thing being reported.
 pub fn tally(
     line_commits: &[String],
-    who: &HashMap<String, (String, Option<&'static str>)>,
+    who: &HashMap<String, CommitWho>,
 ) -> (Vec<AttributionShare>, u32) {
-    let mut lines: HashMap<(String, bool), u32> = HashMap::new();
-    let mut commits: HashMap<(String, bool), std::collections::HashSet<String>> = HashMap::new();
+    struct Group {
+        name: String,
+        agent: bool,
+        lines: u32,
+        commits: std::collections::HashSet<String>,
+    }
+    let mut groups: HashMap<String, Group> = HashMap::new();
     let mut agent_lines = 0;
+
     for hash in line_commits {
-        let (name, agent) = match who.get(hash) {
-            Some((n, a)) => (
-                a.map(str::to_string).unwrap_or_else(|| n.clone()),
-                a.is_some(),
-            ),
-            None => ("Not committed yet".to_string(), false),
+        let (key, name, agent) = match who.get(hash) {
+            Some(w) => match w.agent {
+                Some(a) => (format!("agent:{a}"), a.to_string(), true),
+                None => (format!("person:{}", w.key), w.name.clone(), false),
+            },
+            None => ("none:".to_string(), "Not committed yet".to_string(), false),
         };
         if agent {
             agent_lines += 1;
         }
-        *lines.entry((name.clone(), agent)).or_insert(0) += 1;
-        commits
-            .entry((name, agent))
-            .or_default()
-            .insert(hash.clone());
-    }
-    let mut shares: Vec<AttributionShare> = lines
-        .into_iter()
-        .map(|((who, agent), lines)| AttributionShare {
-            commits: commits
-                .get(&(who.clone(), agent))
-                .map(|s| s.len() as u32)
-                .unwrap_or(0),
-            who,
+        let g = groups.entry(key).or_insert_with(|| Group {
+            name: name.clone(),
             agent,
-            lines,
+            lines: 0,
+            commits: std::collections::HashSet::new(),
+        });
+        g.lines += 1;
+        g.commits.insert(hash.clone());
+        if !agent {
+            g.name = nicer_name(&g.name, &name);
+        }
+    }
+
+    let mut shares: Vec<AttributionShare> = groups
+        .into_values()
+        .map(|g| AttributionShare {
+            who: g.name,
+            agent: g.agent,
+            lines: g.lines,
+            commits: g.commits.len() as u32,
         })
         .collect();
     // Agents first within the same size, so the answer to "did a machine write this?" is at the top.
@@ -187,9 +291,68 @@ pub fn tally(
 }
 
 impl Repo<'_> {
+    /// Nothing to blame, and the reason why. Cheap: one index read and a look at the file.
+    ///
+    /// Done before blame rather than by reading blame's failure, because `fatal: no such path
+    /// 'x' in HEAD` is the same message for a brand-new file and for a typo, and only one of
+    /// those is worth a red box.
+    async fn attribution_gap(&self, path: &str) -> AppResult<Option<AttributionGap>> {
+        if self.is_unborn().await {
+            return Ok(Some(AttributionGap::NoCommits));
+        }
+        // `<mode> <sha> <stage>	<path>` for every index entry matching the path.
+        let staged = self
+            .read(["ls-files", "--stage", "-z", "--", path])
+            .await
+            .unwrap_or_default();
+        let entry = staged.split('\0').find(|s| !s.is_empty());
+        let Some(entry) = entry else {
+            return Ok(Some(AttributionGap::Untracked));
+        };
+        if entry.starts_with("160000") {
+            return Ok(Some(AttributionGap::Submodule));
+        }
+        // Staged but never committed is still "not committed yet" as far as credit goes.
+        let in_head = self
+            .read(["cat-file", "-e", &format!("HEAD:{path}")])
+            .await
+            .is_ok();
+        if !in_head {
+            return Ok(Some(AttributionGap::Untracked));
+        }
+
+        let full = self.path.join(path);
+        // A symlink is listed but not followed, so judge the link itself.
+        let meta = match std::fs::symlink_metadata(&full) {
+            Ok(m) => m,
+            Err(_) => return Ok(Some(AttributionGap::Missing)),
+        };
+        if meta.is_dir() {
+            return Ok(Some(AttributionGap::Submodule));
+        }
+        if meta.is_file() {
+            if meta.len() == 0 {
+                return Ok(Some(AttributionGap::Empty));
+            }
+            if is_binary(&full) {
+                return Ok(Some(AttributionGap::Binary));
+            }
+        }
+        Ok(None)
+    }
+
     /// Who the commits behind one file's lines say wrote them.
     pub async fn file_attribution(&self, path: &str) -> AppResult<FileAttribution> {
         let path = v::rel_path(path)?;
+        if let Some(gap) = self.attribution_gap(path).await? {
+            return Ok(FileAttribution {
+                gap: Some(gap),
+                total_lines: 0,
+                agent_lines: 0,
+                shares: Vec::new(),
+                truncated: false,
+            });
+        }
         let blame = self.blame(path, None).await?;
         let line_commits: Vec<String> = blame
             .lines
@@ -197,6 +360,15 @@ impl Repo<'_> {
             .filter_map(|l| blame.commits.get(l.commit as usize))
             .map(|c| c.hash.clone())
             .collect();
+        if line_commits.is_empty() {
+            return Ok(FileAttribution {
+                gap: Some(AttributionGap::Empty),
+                total_lines: 0,
+                agent_lines: 0,
+                shares: Vec::new(),
+                truncated: false,
+            });
+        }
 
         // One read for every commit still visible in the file: the trailers that say an agent was
         // involved are in the body, which blame's porcelain output does not carry.
@@ -210,7 +382,9 @@ impl Repo<'_> {
             let mut args: Vec<String> = vec![
                 "log".into(),
                 "--no-walk".into(),
-                "--format=%H\x1f%an\x1f%ae\x1f%B\x1e".into(),
+                // %aN/%aE, not %an/%ae: git applies .mailmap, which is where anyone who needs a
+                // mapping GitPilot cannot work out for itself writes it down.
+                "--format=%H\x1f%aN\x1f%aE\x1f%B\x1e".into(),
             ];
             args.extend(unique);
             parse_commits(&self.read(&args).await?)
@@ -218,11 +392,229 @@ impl Repo<'_> {
 
         let (shares, agent_lines) = tally(&line_commits, &who);
         Ok(FileAttribution {
+            gap: None,
             total_lines: line_commits.len() as u32,
             agent_lines,
             shares,
             truncated: blame.truncated,
         })
+    }
+}
+
+/// Whether a file reads as binary, by the rule Git itself uses: a NUL byte near the start.
+fn is_binary(full: &std::path::Path) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(full) else {
+        return false;
+    };
+    let mut buf = [0u8; 8000];
+    match f.read(&mut buf) {
+        Ok(n) => buf[..n].contains(&0),
+        Err(_) => false,
+    }
+}
+
+// ---------- taking the credit lines back out ----------
+
+/// Trailer keys that can carry a credit. `Signed-off-by` is deliberately not one of them: it is
+/// a legal statement about who is responsible for the patch, not a credit, and removing it
+/// would change what the commit claims.
+const CREDIT_KEYS: &[&str] = &[
+    "co-authored-by",
+    "co-committed-by",
+    "assisted-by",
+    "generated-by",
+    "generated-with",
+    "created-by",
+];
+
+/// Phrases that make a free-standing line a credit rather than prose about the work.
+const CREDIT_PHRASES: &[&str] = &[
+    "generated with",
+    "generated by",
+    "co-authored with",
+    "written with",
+    "written by",
+    "created with",
+    "created by",
+    "assisted by",
+    "with help from",
+];
+
+/// Whether one line of a commit message is an agent credit.
+///
+/// Two shapes count, and nothing else. A trailer whose value names an agent
+/// (`Co-Authored-By: Claude <noreply@anthropic.com>`), and a line that both names an agent and
+/// says it made the commit (`🤖 Generated with Claude Code`). Prose that merely mentions an
+/// agent -- "Fix the Copilot suggestion parser" -- is a sentence about the work and is left
+/// where it is.
+pub fn is_credit_line(line: &str) -> bool {
+    let t = line.trim();
+    if t.is_empty() {
+        return false;
+    }
+    let lower = t.to_lowercase();
+    if let Some((key, value)) = t.split_once(':') {
+        let key = key.trim().to_lowercase().replace(' ', "-");
+        if CREDIT_KEYS.contains(&key.as_str()) && agent_for(value, value, "").is_some() {
+            return true;
+        }
+    }
+    // A markdown link counts as naming the agent: "[Claude Code](https://claude.com/claude-code)".
+    CREDIT_PHRASES.iter().any(|p| lower.contains(p)) && agent_for(t, t, "").is_some()
+}
+
+/// The message with every agent credit line taken out, or `None` when there was none to take.
+///
+/// Blank lines left stranded by a removal go too, so a message that ended in a trailer block
+/// does not end in a paragraph break instead.
+pub fn strip_credits(message: &str) -> Option<(String, Vec<String>)> {
+    let mut removed = Vec::new();
+    let mut kept: Vec<&str> = Vec::new();
+    for line in message.lines() {
+        if is_credit_line(line) {
+            removed.push(line.trim().to_string());
+        } else {
+            kept.push(line);
+        }
+    }
+    if removed.is_empty() {
+        return None;
+    }
+    // Trailing blank lines, and any run of blanks a removal opened up in the middle.
+    let mut out: Vec<&str> = Vec::new();
+    for line in kept {
+        if line.trim().is_empty() && out.last().is_some_and(|l: &&str| l.trim().is_empty()) {
+            continue;
+        }
+        out.push(line);
+    }
+    while out.last().is_some_and(|l| l.trim().is_empty()) {
+        out.pop();
+    }
+    while out.first().is_some_and(|l| l.trim().is_empty()) {
+        out.remove(0);
+    }
+    Some((out.join("\n"), removed))
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CreditedCommit {
+    pub hash: String,
+    pub short_hash: String,
+    pub subject: String,
+    pub author: String,
+    #[ts(type = "number")]
+    pub time: i64,
+    /// Already on a remote: rewriting it needs a second confirmation.
+    pub pushed: bool,
+    /// The lines that would go.
+    pub removed: Vec<String>,
+    /// What the message would become.
+    pub new_message: String,
+    /// The whole message would be empty without the credits, so this one is left alone.
+    pub would_empty: bool,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CreditSweep {
+    /// Commits that carry a credit, oldest first (the order a rewrite would walk them).
+    pub commits: Vec<CreditedCommit>,
+    /// How many commits were looked at.
+    pub scanned: u32,
+    /// Any of them is a merge, which this cannot rewrite.
+    pub has_merge: bool,
+    /// What `base` the scan used, echoed back so the rewrite rewrites the same range.
+    pub base: Option<String>,
+}
+
+impl Repo<'_> {
+    /// Commits in `base..HEAD` (or the whole branch, for `None`) whose message credits an agent.
+    pub async fn credit_scan(&self, base: Option<&str>) -> AppResult<CreditSweep> {
+        let commits = self.rebase_commits(base).await?;
+        let scanned = commits.len() as u32;
+        let has_merge = commits.iter().any(|c| c.is_merge);
+        let mut out = Vec::new();
+        for c in &commits {
+            let Some((new_message, removed)) = strip_credits(&c.message) else {
+                continue;
+            };
+            out.push(CreditedCommit {
+                hash: c.hash.clone(),
+                short_hash: c.short_hash.clone(),
+                subject: c.subject.clone(),
+                author: c.author.clone(),
+                time: c.time,
+                pushed: c.pushed,
+                removed,
+                would_empty: new_message.trim().is_empty(),
+                new_message,
+            });
+        }
+        Ok(CreditSweep {
+            commits: out,
+            scanned,
+            has_merge,
+            base: base.map(str::to_string),
+        })
+    }
+
+    /// Rewrites the messages of `hashes`, taking their agent credits out and leaving everything
+    /// else -- the changes, the author, the dates, the other trailers -- exactly as it was.
+    ///
+    /// This is history rewriting, so it goes through the same path as editing commits by hand:
+    /// a backup ref first, a clean working tree required, merges refused, and already-pushed
+    /// commits only with `confirmed_pushed`.
+    pub async fn credit_strip(
+        &self,
+        base: Option<&str>,
+        hashes: &[String],
+        confirmed_pushed: bool,
+    ) -> AppResult<Backup> {
+        if hashes.is_empty() {
+            return Err(AppError::invalid("Choose at least one commit to clean."));
+        }
+        let wanted: std::collections::HashSet<&str> = hashes.iter().map(String::as_str).collect();
+        let commits = self.rebase_commits(base).await?;
+        let mut steps = Vec::new();
+        let mut touched = 0;
+        for c in &commits {
+            if wanted.contains(c.hash.as_str()) {
+                let Some((new_message, _)) = strip_credits(&c.message) else {
+                    return Err(AppError::invalid(
+                        "One of those commits no longer has a credit to remove. Scan again.",
+                    ));
+                };
+                if new_message.trim().is_empty() {
+                    return Err(AppError::invalid(
+                        "One of those commits says nothing but the credit. Removing it would leave an empty message, so it is left as it is.",
+                    ));
+                }
+                touched += 1;
+                steps.push(RebaseStep {
+                    hash: c.hash.clone(),
+                    action: RebaseAction::Reword,
+                    message: Some(new_message),
+                });
+            } else {
+                steps.push(RebaseStep {
+                    hash: c.hash.clone(),
+                    action: RebaseAction::Pick,
+                    message: None,
+                });
+            }
+        }
+        if touched != hashes.len() {
+            return Err(AppError::invalid(
+                "The branch changed since the scan. Scan again and try once more.",
+            ));
+        }
+        self.rebase_interactive(base, &steps, confirmed_pushed)
+            .await
     }
 }
 
@@ -291,11 +683,79 @@ mod tests {
         );
     }
 
+    fn person(name: &str, email: &str) -> CommitWho {
+        CommitWho {
+            name: name.to_string(),
+            key: identity_key(name, email),
+            agent: None,
+        }
+    }
+
+    fn by(name: &str, email: &str, agent: &'static str) -> CommitWho {
+        CommitWho {
+            name: name.to_string(),
+            key: identity_key(name, email),
+            agent: Some(agent),
+        }
+    }
+
+    #[test]
+    fn one_person_who_signs_two_ways_is_still_one_person() {
+        // The same human, two spellings of their name, one address. Listing them separately
+        // answers the question wrongly: it says two people wrote this file.
+        let mut who = HashMap::new();
+        who.insert("a".to_string(), person("Vinayak Kamath", "v@example.com"));
+        who.insert("b".to_string(), person("vinayakkam", "V@Example.com"));
+        who.insert(
+            "c".to_string(),
+            person("vinayakkam", "v+github@example.com"),
+        );
+        let lines: Vec<String> = ["a", "b", "b", "c"].iter().map(|s| s.to_string()).collect();
+
+        let (shares, _) = tally(&lines, &who);
+
+        assert_eq!(shares.len(), 1, "{shares:?}");
+        // And they are called by the name they chose for people to read.
+        assert_eq!(shares[0].who, "Vinayak Kamath");
+        assert_eq!((shares[0].lines, shares[0].commits), (4, 3));
+    }
+
+    #[test]
+    fn two_people_are_still_two_people() {
+        let mut who = HashMap::new();
+        who.insert("a".to_string(), person("Ada Lovelace", "ada@example.com"));
+        who.insert("b".to_string(), person("Grace Hopper", "grace@example.com"));
+        let (shares, _) = tally(&["a".to_string(), "b".to_string()], &who);
+        assert_eq!(shares.len(), 2);
+    }
+
+    #[test]
+    fn github_hands_out_one_address_per_person_with_a_number_on_the_front() {
+        assert_eq!(
+            identity_key("Octo", "1234567+octocat@users.noreply.github.com"),
+            identity_key("octocat", "octocat@users.noreply.github.com")
+        );
+        // A different login is a different person, number or no number.
+        assert_ne!(
+            identity_key("A", "1+octocat@users.noreply.github.com"),
+            identity_key("B", "2+hubber@users.noreply.github.com")
+        );
+        // No address at all: the name is all there is to go on.
+        assert_eq!(identity_key("Ada", ""), identity_key("ada", "  "));
+    }
+
+    #[test]
+    fn the_name_people_read_wins() {
+        assert_eq!(nicer_name("vinayakkam", "Vinayak Kamath"), "Vinayak Kamath");
+        assert_eq!(nicer_name("Vinayak Kamath", "vinayakkam"), "Vinayak Kamath");
+        assert_eq!(nicer_name("", "ada"), "ada");
+    }
+
     #[test]
     fn shares_add_up_and_put_the_biggest_first() {
         let mut who = HashMap::new();
-        who.insert("a".to_string(), ("You".to_string(), None));
-        who.insert("b".to_string(), ("You".to_string(), Some("Claude Code")));
+        who.insert("a".to_string(), person("You", "you@example.com"));
+        who.insert("b".to_string(), by("You", "you@example.com", "Claude Code"));
         let lines: Vec<String> = ["a", "a", "a", "b", "b"]
             .iter()
             .map(|s| s.to_string())
@@ -329,7 +789,57 @@ mod tests {
         let raw = "aaa\u{1f}You\u{1f}you@example.com\u{1f}Fix it\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n\u{1e}bbb\u{1f}Ada\u{1f}ada@example.com\u{1f}Tidy up\n\u{1e}";
         let map = parse_commits(raw);
         assert_eq!(map.len(), 2);
-        assert_eq!(map["aaa"].1, Some("Claude Code"));
-        assert_eq!(map["bbb"], ("Ada".to_string(), None));
+        assert_eq!(map["aaa"].agent, Some("Claude Code"));
+        assert_eq!(map["bbb"].name, "Ada");
+        assert_eq!(map["bbb"].agent, None);
+        assert_eq!(map["bbb"].key, "ada@example.com");
+    }
+
+    #[test]
+    fn a_trailer_that_credits_an_agent_is_a_credit_line() {
+        assert!(is_credit_line(
+            "Co-Authored-By: Claude <noreply@anthropic.com>"
+        ));
+        assert!(is_credit_line(
+            "  co-authored-by: Cursor Agent <agent@cursor.com>"
+        ));
+        assert!(is_credit_line(
+            "\u{1f916} Generated with [Claude Code](https://claude.com/claude-code)"
+        ));
+        assert!(is_credit_line("Generated with Claude Code"));
+    }
+
+    #[test]
+    fn prose_about_an_agent_is_not_a_credit_line() {
+        // Mentioning an agent is not crediting one, and a commit about agent code must survive.
+        assert!(!is_credit_line("Fix the Copilot suggestion parser"));
+        assert!(!is_credit_line(
+            "Co-Authored-By: Ada Lovelace <ada@example.com>"
+        ));
+        // A statement of responsibility is not a credit and is never touched.
+        assert!(!is_credit_line(
+            "Signed-off-by: Claude <noreply@anthropic.com>"
+        ));
+        assert!(!is_credit_line(""));
+    }
+
+    #[test]
+    fn stripping_leaves_the_message_tidy() {
+        let msg = "Fix the parser\n\nIt was wrong.\n\n\u{1f916} Generated with Claude Code\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n";
+        let (out, removed) = strip_credits(msg).expect("there were credits");
+        assert_eq!(out, "Fix the parser\n\nIt was wrong.");
+        assert_eq!(removed.len(), 2);
+    }
+
+    #[test]
+    fn stripping_keeps_other_trailers_and_their_block() {
+        let msg = "Fix it\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nSigned-off-by: Ada <ada@example.com>\n";
+        let (out, _) = strip_credits(msg).expect("there were credits");
+        assert_eq!(out, "Fix it\n\nSigned-off-by: Ada <ada@example.com>");
+    }
+
+    #[test]
+    fn a_message_with_nothing_to_strip_is_left_entirely_alone() {
+        assert!(strip_credits("Fix the parser\n\nIt was wrong.\n").is_none());
     }
 }

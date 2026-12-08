@@ -6,6 +6,7 @@ export const settings: Settings = {
   theme: "light",
   accent: "blue",
   density: "comfortable",
+  sidebar: { order: [], hidden: [], showGroups: true, showCounts: true },
   diffMode: "unified",
   syntaxHighlighting: true,
   gitPath: "",

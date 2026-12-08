@@ -4,6 +4,7 @@ pub mod app;
 pub mod assist;
 pub mod branches;
 pub mod changes;
+pub mod extend;
 pub mod github;
 pub mod history;
 pub mod remote;

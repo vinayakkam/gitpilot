@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Once;
 
 use gitpilot_lib::error::ErrorKind;
+use gitpilot_lib::git::attribution::AttributionGap;
 use gitpilot_lib::git::locate::locate_git;
 use gitpilot_lib::git::repo;
 use gitpilot_lib::git::timeline::FileChangeKind;
@@ -244,4 +245,128 @@ async fn a_repository_that_credits_nobody_but_people_says_so() {
     assert_eq!(a.agent_lines, 0);
     assert_eq!(a.shares.len(), 1);
     assert!(!a.shares[0].agent);
+}
+
+#[tokio::test]
+async fn a_file_blame_cannot_answer_for_says_why_rather_than_failing() {
+    // Every one of these used to come back as `fatal: ...` in a red box, which told the user
+    // GitPilot was broken rather than that the question doesn't apply to this file.
+    let g = git();
+    let (_d, root) = new_repo(&g).await;
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+
+    // Before the first commit, nothing has been credited to anyone.
+    write(&root, "notes.md", "one\n");
+    let a = r.file_attribution("notes.md").await.unwrap();
+    assert_eq!(a.gap, Some(AttributionGap::NoCommits));
+    assert_eq!(a.total_lines, 0);
+    assert!(a.shares.is_empty());
+
+    write(&root, "kept.md", "one\ntwo\n");
+    std::fs::write(root.join("logo.png"), [0u8, 1, 2, 0, 255, 0]).unwrap();
+    write(&root, "blank.md", "");
+    r.stage(&["kept.md".into(), "logo.png".into(), "blank.md".into()])
+        .await
+        .unwrap();
+    r.commit("first").await.unwrap();
+
+    // Never committed: new on disk, and staged but not yet committed.
+    assert_eq!(
+        r.file_attribution("notes.md").await.unwrap().gap,
+        Some(AttributionGap::Untracked)
+    );
+    write(&root, "staged.md", "one\n");
+    r.stage(&["staged.md".into()]).await.unwrap();
+    assert_eq!(
+        r.file_attribution("staged.md").await.unwrap().gap,
+        Some(AttributionGap::Untracked)
+    );
+
+    // Not text: blame works on lines and this has none.
+    assert_eq!(
+        r.file_attribution("logo.png").await.unwrap().gap,
+        Some(AttributionGap::Binary)
+    );
+
+    // No lines at all.
+    assert_eq!(
+        r.file_attribution("blank.md").await.unwrap().gap,
+        Some(AttributionGap::Empty)
+    );
+
+    // Tracked, but not in the working tree any more.
+    std::fs::remove_file(root.join("kept.md")).unwrap();
+    assert_eq!(
+        r.file_attribution("kept.md").await.unwrap().gap,
+        Some(AttributionGap::Missing)
+    );
+
+    // And a file that blame can answer for still has no gap at all.
+    write(&root, "kept.md", "one\ntwo\n");
+    let ok = r.file_attribution("kept.md").await.unwrap();
+    assert_eq!(ok.gap, None);
+    assert_eq!(ok.total_lines, 2);
+}
+
+#[tokio::test]
+async fn the_credit_remover_takes_the_lines_out_and_leaves_the_work_alone() {
+    let g = git();
+    let (_d, root) = new_repo(&g).await;
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+
+    write(&root, "a.md", "one\n");
+    r.stage(&["a.md".into()]).await.unwrap();
+    r.commit("Plain commit, nobody credited").await.unwrap();
+
+    write(&root, "a.md", "one\ntwo\n");
+    r.stage(&["a.md".into()]).await.unwrap();
+    r.commit("Add two\n\nWhy: it was missing.\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
+        .await
+        .unwrap();
+
+    write(&root, "a.md", "one\ntwo\nthree\n");
+    r.stage(&["a.md".into()]).await.unwrap();
+    r.commit("Add three\n\n\u{1f916} Generated with Claude Code")
+        .await
+        .unwrap();
+
+    let sweep = r.credit_scan(None).await.unwrap();
+    assert_eq!(sweep.scanned, 3);
+    assert!(!sweep.has_merge);
+    assert_eq!(sweep.commits.len(), 2, "{:?}", sweep.commits);
+    assert_eq!(sweep.commits[0].subject, "Add two");
+    assert_eq!(sweep.commits[0].removed.len(), 1);
+    // The reason the change was made is kept; only the credit goes.
+    assert_eq!(
+        sweep.commits[0].new_message,
+        "Add two\n\nWhy: it was missing."
+    );
+    assert!(!sweep.commits[0].would_empty);
+    assert_eq!(sweep.commits[1].new_message, "Add three");
+
+    let before = g.read(&root, ["rev-parse", "HEAD:a.md"]).await.unwrap();
+    let hashes: Vec<String> = sweep.commits.iter().map(|c| c.hash.clone()).collect();
+    let backup = r.credit_strip(None, &hashes, false).await.unwrap();
+    assert!(backup.name.starts_with("refs/gitpilot/backups/") || !backup.name.is_empty());
+
+    // The credits are gone, the messages are otherwise untouched, and the tree is identical.
+    let after = r.credit_scan(None).await.unwrap();
+    assert!(after.commits.is_empty(), "{:?}", after.commits);
+    assert_eq!(
+        g.read(&root, ["rev-parse", "HEAD:a.md"]).await.unwrap(),
+        before
+    );
+    let log = g.read(&root, ["log", "--format=%B", "-3"]).await.unwrap();
+    assert!(!log.to_lowercase().contains("co-authored-by"));
+    assert!(log.contains("Why: it was missing."));
+    assert!(log.contains("Plain commit, nobody credited"));
+
+    // Scanning again finds nothing, and asking to strip nothing is refused rather than ignored.
+    assert!(r.credit_strip(None, &[], false).await.is_err());
 }

@@ -1,5 +1,87 @@
 # Changelog
 
+## 0.8.1 — 2026-12-08
+
+### Files
+- **“Who wrote it” no longer fails on perfectly ordinary files.** A file that had never been
+  committed, a binary file, a submodule, an empty file, a file Git is tracking that isn't on
+  disk any more, or any file at all in a repository with no commits yet: every one of them used
+  to come back as `fatal: no such path … in HEAD` in a red box, which said GitPilot was broken
+  when in fact the question doesn't apply. Each now says which of those it is, in a sentence.
+- **The file tree is roomier, and quieter.** Taller rows with the selected one rounded rather
+  than edge to edge, softer indent guides, Home and End, left arrow to step out to the folder
+  above, Collapse every folder, and “Who wrote it” and Copy name on the right-click menu. Gone:
+  the Open-in-editor button that sat on every row (double-click and the menu already did it), a
+  file size against every name, and the counter along the bottom — a tree should show you the
+  shape of a project, not a table of numbers. The size shows for the row you are on. The filter
+  hides folders with nothing matching inside them instead of leaving empty folders standing.
+- **One person is one person.** Somebody who has committed as both `Vinayak Kamath` and
+  `vinayakkam` was counted as two people with two separate shares. Commits are now grouped by
+  who the address belongs to rather than by the name typed beside it — case ignored, a `+tag`
+  suffix ignored, and GitHub's `1234567+login@users.noreply.github.com` understood as that login
+  — and the name shown is the one you chose for people to read. Git's own `.mailmap` is applied
+  first, so two genuinely different addresses can still be mapped together the standard way.
+- **A file's header says where it is.** The name, then the folders above it as crumbs, instead of
+  one long path in a monospaced line.
+
+### A file, commit by commit
+- **Rebuilt as a timeline.** A spine down the left with a mark per commit, grouped under Today,
+  Yesterday, Earlier this week and then by month; each row has the author's initials, the time,
+  the short hash and a bar showing how big that change was next to the biggest change in the
+  list. Renames read as “was <old name>” under the subject rather than an arrow in the margin.
+- **The split is draggable.** The timeline and the diff under it can be sized to whichever one
+  you are reading, and the size is remembered.
+- **It adapts to the width it has.** In a narrow pane the hash, then the author mark, then the
+  time step aside; the subject is never the column that disappears.
+
+### Graph, again
+- **It is a tree now.** The previous drawing shared out angles without nesting them, so the trunk
+  shuffled sideways a little at every branch and, fifty commits later, was lying across the page.
+  The layout is new: every commit owns a wedge and hands its children wedges inside it — so limbs
+  cannot cross, as geometry rather than as luck — the commit carrying the most work keeps the
+  middle of the wedge, so a run of work is a straight limb, and a branch eases out of the limb it
+  leaves over its first few commits instead of jumping sideways.
+- **It spends its space where something happened.** A commit in a quiet run is a short step and a
+  commit where a branch left, came back, or got a name is a full one, so a history that is mostly
+  a straight line is a tree rather than a four-thousand-pixel flagpole.
+- **Wood, not wire.** Each limb is one tapering shape drawn through its commits — thick where
+  the work is, thinning to a twig — rather than a chain of strokes of one width with a kink at
+  every commit. Bark for the trunk, leaves at every branch tip in that branch's colour, a ground
+  shadow under the root, and a gentle lean that is the same every time you open the same
+  repository. Clicking a commit lights up the path it grew along and dims the rest.
+- **It opens on the whole tree** rather than a crop of its crown, and the drawing grows with the
+  repository — more spacing *and* thicker wood together — so a thousand commits read at the zoom
+  that fits them. A big tree is sampled more coarsely so moving around it stays smooth.
+- **Still marked WIP.** The shape is sound now, but it has not been lived with on a real
+  repository of a few thousand commits, and labels can still be pushed a long way from the commit
+  they belong to.
+
+### Taking the agent credits back out
+- **Remove agent credits.** GitPilot could already tell you that an agent is credited for part of
+  a file; this is how you change your mind about saying so. It finds the commits whose messages
+  carry a `Co-Authored-By` for a coding agent or a “Generated with …” line, shows you exactly
+  which lines would go, and takes them out. From History's toolbar, or from Who wrote it.
+- **Only the credit goes.** The changes, the author, the dates and every other trailer stay as
+  they were — `Signed-off-by` included, because that is a statement of responsibility rather than
+  a credit. A commit whose whole message is the credit is left alone rather than emptied.
+- **It is history rewriting, and is treated as such.** The branch is backed up first (Branches →
+  Recover), the working tree has to be clean, merges are refused, and commits that are already
+  pushed need a second yes.
+
+### Appearance
+- **Arrange the sidebar.** Settings → Appearance now lists the sections: hide the ones you don't
+  use, move them up and down, and turn the group headings and the changed-file count on or off.
+  Hiding a section doesn't take it away — its Ctrl+number shortcut and Go to… still reach it, and
+  the section you are looking at is never hidden out from under you.
+
+### Coming in 0.8.5
+- **Command line and MCP**, a new Settings page. A `gitpilot` command for the terminal, and
+  GitPilot registered as an MCP server with Claude Code and OpenCode so an assistant can ask it
+  what changed. Nothing is installed yet and the page changes nothing — but what it shows is real:
+  GitPilot has looked at this machine to work out where each piece would go, whether your PATH
+  would even find it, and which files installing it would touch. That is the half worth seeing
+  before anything is written.
+
 ## 0.8.0 — 2026-12-08
 
 ### Remote control: nothing happens on your computer without being asked

@@ -1,14 +1,50 @@
 import { useEffect, useState } from "react";
-import { Bot, User } from "lucide-react";
+import { Bot, Eraser, FileQuestion, User } from "lucide-react";
 import type { AppError } from "@/bindings/AppError";
+import type { AttributionGap } from "@/bindings/AttributionGap";
 import type { FileAttribution } from "@/bindings/FileAttribution";
-import { ErrorNotice } from "@/components/ui/Misc";
+import { Button } from "@/components/ui/Button";
+import { EmptyState, ErrorNotice } from "@/components/ui/Misc";
 import { Spinner } from "@/components/ui/Spinner";
 import { cx } from "@/components/ui/cx";
 import { api } from "@/lib/api";
 import { toAppError } from "@/lib/errors";
 import { plural } from "@/lib/format";
 import { useStore } from "@/store/AppStore";
+import { CreditCleanupDialog } from "./CreditCleanupDialog";
+
+/**
+ * Why blame has nothing to say about a file, in words rather than in git's.
+ *
+ * Each of these used to arrive as `fatal: no such path 'x' in HEAD` in a red box, which told
+ * the user that GitPilot had broken when in fact the question simply doesn't apply.
+ */
+const GAPS: Record<AttributionGap, { title: string; body: string }> = {
+  noCommits: {
+    title: "Nothing is committed yet",
+    body: "Credit comes from commits, and this repository has none. Make your first commit and this will fill in.",
+  },
+  untracked: {
+    title: "Not committed yet",
+    body: "This file has never been in a commit, so nothing has been credited to anyone. Everything in it is yours.",
+  },
+  missing: {
+    title: "Not in the working tree",
+    body: "Git is tracking this file, but it isn't on disk any more. Restore or check it out to see who wrote it.",
+  },
+  binary: {
+    title: "Not a text file",
+    body: "Credit is worked out line by line, and this file has no lines. Its history is still in the History tab.",
+  },
+  submodule: {
+    title: "Another repository",
+    body: "This is a submodule. Its commits belong to it, so open that repository to see who wrote what in it.",
+  },
+  empty: {
+    title: "The file is empty",
+    body: "There are no lines in it to account for.",
+  },
+};
 
 /**
  * Who wrote this file, according to the commits behind its lines.
@@ -23,6 +59,7 @@ export function AttributionPanel({ path }: { path: string }) {
   const id = activeRepo?.id;
   const [data, setData] = useState<FileAttribution | null>(null);
   const [error, setError] = useState<AppError | null>(null);
+  const [cleanup, setCleanup] = useState(false);
 
   useEffect(() => {
     if (id == null) return;
@@ -40,7 +77,15 @@ export function AttributionPanel({ path }: { path: string }) {
 
   if (error) return <ErrorNotice className="m-3" error={error} />;
   if (!data) return <Spinner label="Reading who wrote each line" />;
-  if (data.totalLines === 0) return <p className="p-3 text-base text-muted">This file has no lines to account for.</p>;
+
+  if (data.gap) {
+    const g = GAPS[data.gap];
+    return (
+      <EmptyState icon={<FileQuestion size={22} />} title={g.title}>
+        {g.body}
+      </EmptyState>
+    );
+  }
 
   const pct = (n: number) => Math.round((n / data.totalLines) * 100);
 
@@ -94,6 +139,20 @@ export function AttributionPanel({ path }: { path: string }) {
           </li>
         ))}
       </ul>
+
+      {data.agentLines > 0 && (
+        <div className="rounded border border-border bg-surface-2 p-3">
+          <p className="text-base font-medium">Don't want the credit lines?</p>
+          <p className="mt-0.5 text-sm text-muted">
+            The lines can be taken out of the commit messages. The changes, the authors and the dates stay exactly as
+            they are, and a backup of the branch is saved first.
+          </p>
+          <Button className="mt-2" size="sm" icon={<Eraser size={14} />} onClick={() => setCleanup(true)}>
+            Remove agent credits…
+          </Button>
+        </div>
+      )}
+      {cleanup && <CreditCleanupDialog onClose={() => setCleanup(false)} />}
     </div>
   );
 }
