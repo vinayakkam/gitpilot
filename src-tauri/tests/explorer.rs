@@ -370,3 +370,257 @@ async fn the_credit_remover_takes_the_lines_out_and_leaves_the_work_alone() {
     // Scanning again finds nothing, and asking to strip nothing is refused rather than ignored.
     assert!(r.credit_strip(None, &[], false).await.is_err());
 }
+
+/// Commits as somebody else, for the identity tests: the same person spelled two ways.
+async fn commit_as(g: &Git, root: &Path, name: &str, email: &str, message: &str) {
+    g.run(
+        root,
+        [
+            "-c",
+            &format!("user.name={name}"),
+            "-c",
+            &format!("user.email={email}"),
+            "commit",
+            "-m",
+            message,
+        ],
+        gitpilot_lib::git::runner::RunOpts::default(),
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn one_person_who_has_committed_under_two_spellings_is_counted_once() {
+    let g = git();
+    let (_d, root) = new_repo(&g).await;
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+
+    write(&root, "notes.md", "one\n");
+    r.stage(&["notes.md".into()]).await.unwrap();
+    commit_as(&g, &root, "Vinayak Kamath", "someone@example.com", "first").await;
+
+    // The same address in a different case, and with a +tag, and the GitHub noreply form.
+    write(&root, "notes.md", "one\ntwo\n");
+    r.stage(&["notes.md".into()]).await.unwrap();
+    commit_as(
+        &g,
+        &root,
+        "vinayakkam",
+        "Someone+github@Example.com",
+        "second",
+    )
+    .await;
+
+    let a = r.file_attribution("notes.md").await.unwrap();
+    assert_eq!(a.total_lines, 2);
+    let people: Vec<&str> = a
+        .shares
+        .iter()
+        .filter(|s| !s.agent)
+        .map(|s| s.who.as_str())
+        .collect();
+    assert_eq!(people.len(), 1, "one person, two spellings: {:?}", a.shares);
+    // The name meant for people to read is the one shown.
+    assert_eq!(people[0], "Vinayak Kamath");
+    assert_eq!(a.shares[0].lines, 2);
+}
+
+#[tokio::test]
+async fn githubs_noreply_address_is_the_same_person_with_or_without_its_number() {
+    let g = git();
+    let (_d, root) = new_repo(&g).await;
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+
+    write(&root, "notes.md", "one\n");
+    r.stage(&["notes.md".into()]).await.unwrap();
+    commit_as(
+        &g,
+        &root,
+        "ada",
+        "12345+ada@users.noreply.github.com",
+        "first",
+    )
+    .await;
+
+    write(&root, "notes.md", "one\ntwo\n");
+    r.stage(&["notes.md".into()]).await.unwrap();
+    commit_as(
+        &g,
+        &root,
+        "Ada Lovelace",
+        "ada@users.noreply.github.com",
+        "second",
+    )
+    .await;
+
+    let a = r.file_attribution("notes.md").await.unwrap();
+    let people: Vec<&str> = a
+        .shares
+        .iter()
+        .filter(|s| !s.agent)
+        .map(|s| s.who.as_str())
+        .collect();
+    assert_eq!(people, vec!["Ada Lovelace"], "{:?}", a.shares);
+}
+
+#[tokio::test]
+async fn a_file_whose_name_has_a_space_in_it_is_read_like_any_other() {
+    let g = git();
+    let (_d, root) = new_repo(&g).await;
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+
+    write(&root, "my notes.md", "one\ntwo\n");
+    write(&root, "src/a file.rs", "fn a() {}\n");
+    r.stage(&["my notes.md".into(), "src".into()])
+        .await
+        .unwrap();
+    r.commit("Files with spaces in their names").await.unwrap();
+
+    let a = r.file_attribution("my notes.md").await.unwrap();
+    assert_eq!(a.gap, None, "a tracked file is not a gap");
+    assert_eq!(a.total_lines, 2);
+
+    let t = r.file_timeline("src/a file.rs", 10).await.unwrap();
+    assert_eq!(t.changes.len(), 1);
+    assert_eq!(t.changes[0].path, "src/a file.rs");
+}
+
+#[tokio::test]
+async fn a_file_renamed_twice_is_followed_all_the_way_back() {
+    let g = git();
+    let (_d, root) = new_repo(&g).await;
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+
+    write(&root, "one.md", "a\nb\nc\nd\n");
+    r.stage(&["one.md".into()]).await.unwrap();
+    r.commit("Write it").await.unwrap();
+
+    g.run(
+        &root,
+        ["mv", "one.md", "two.md"],
+        gitpilot_lib::git::runner::RunOpts::default(),
+    )
+    .await
+    .unwrap();
+    r.commit("Rename it once").await.unwrap();
+
+    write(&root, "two.md", "a\nb\nc\nd\ne\n");
+    r.stage(&["two.md".into()]).await.unwrap();
+    r.commit("Change it in the middle").await.unwrap();
+
+    g.run(
+        &root,
+        ["mv", "two.md", "three.md"],
+        gitpilot_lib::git::runner::RunOpts::default(),
+    )
+    .await
+    .unwrap();
+    r.commit("Rename it again").await.unwrap();
+
+    let t = r.file_timeline("three.md", 20).await.unwrap();
+    assert_eq!(t.changes.len(), 4, "{:?}", t.changes);
+    // Each row carries the name the file had at that commit, which is what its diff needs.
+    let names: Vec<&str> = t.changes.iter().map(|row| row.path.as_str()).collect();
+    assert_eq!(names, ["three.md", "two.md", "two.md", "one.md"]);
+}
+
+#[tokio::test]
+async fn a_file_deleted_and_written_again_is_read_from_the_life_it_has_now() {
+    let g = git();
+    let (_d, root) = new_repo(&g).await;
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+    let opts = gitpilot_lib::git::runner::RunOpts::default;
+
+    write(&root, "notes.md", "one\n");
+    r.stage(&["notes.md".into()]).await.unwrap();
+    r.commit("Write it").await.unwrap();
+
+    g.run(&root, ["rm", "notes.md"], opts()).await.unwrap();
+    r.commit("Delete it").await.unwrap();
+
+    write(&root, "notes.md", "one\ntwo\n");
+    r.stage(&["notes.md".into()]).await.unwrap();
+    r.commit("Write it again").await.unwrap();
+
+    let a = r.file_attribution("notes.md").await.unwrap();
+    assert_eq!(a.gap, None);
+    assert_eq!(a.total_lines, 2);
+
+    // The timeline shows the whole life, deletion included.
+    let t = r.file_timeline("notes.md", 20).await.unwrap();
+    assert!(t.changes.len() >= 3, "{:?}", t.changes);
+}
+
+#[tokio::test]
+async fn a_folder_with_a_name_in_another_script_is_listed_like_any_other() {
+    let g = git();
+    let (_d, root) = new_repo(&g).await;
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+
+    write(&root, "दस्तावेज़/टिप्पणी.md", "एक\n");
+    r.stage(&["दस्तावेज़".into()]).await.unwrap();
+    r.commit("Notes in Devanagari").await.unwrap();
+
+    let top = r.list_dir(None).await.unwrap();
+    assert!(
+        top.iter().any(|e| e.name == "दस्तावेज़"),
+        "{:?}",
+        top.iter().map(|e| &e.name).collect::<Vec<_>>()
+    );
+    let inside = r.list_dir(Some("दस्तावेज़")).await.unwrap();
+    assert_eq!(inside.len(), 1);
+    assert_eq!(inside[0].name, "टिप्पणी.md");
+
+    let a = r.file_attribution("दस्तावेज़/टिप्पणी.md").await.unwrap();
+    assert_eq!(a.gap, None, "a tracked file in any script is not a gap");
+    assert_eq!(a.total_lines, 1);
+}
+
+#[tokio::test]
+async fn a_commit_whose_whole_message_is_a_credit_is_left_alone() {
+    let g = git();
+    let (_d, root) = new_repo(&g).await;
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+
+    write(&root, "a.md", "one\n");
+    r.stage(&["a.md".into()]).await.unwrap();
+    r.commit("Start").await.unwrap();
+
+    write(&root, "a.md", "one\ntwo\n");
+    r.stage(&["a.md".into()]).await.unwrap();
+    r.commit("Co-Authored-By: Claude <noreply@anthropic.com>")
+        .await
+        .unwrap();
+
+    let sweep = r.credit_scan(None).await.unwrap();
+    let found = sweep
+        .commits
+        .iter()
+        .find(|c| c.subject.contains("Claude"))
+        .expect("the credit-only commit is found");
+    // Found, flagged, and never emptied: a commit with no message at all is worse than one
+    // with a credit in it.
+    assert!(found.would_empty, "{found:?}");
+}

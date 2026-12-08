@@ -18,6 +18,9 @@ vi.mock("@/store/AppStore", () => ({ useStore: () => ({ notify }) }));
 
 const status: ExtendStatus = {
   npm: "/usr/bin/npm",
+  installing: true,
+  windows: false,
+  arrivesIn: "0.8.5",
   serverName: "gitpilot",
   mcpTools: [{ what: "The last commits on a branch.", where: "gitpilot.recent_commits", editsExisting: false }],
   tools: [
@@ -61,7 +64,7 @@ beforeEach(() => {
 test("a tool that isn't installed offers to install it, and says what that means", async () => {
   render(<ExtendPane />);
   expect(await screen.findByRole("button", { name: /Install it/ })).toBeTruthy();
-  expect(screen.getByText(/installs it with npm/i).textContent).toMatch(/Node\.js first/);
+  expect(screen.getByText(/will install it with npm/i).textContent).toMatch(/Node\.js first/);
 });
 
 test("installing reports every step it took, with the command it ran", async () => {
@@ -140,4 +143,21 @@ test("no accessibility violations", async () => {
   const { container } = render(<ExtendPane />);
   await screen.findByText(/Installed · 1\.2\.3/);
   await expectNoAxeViolations(container);
+});
+
+test("while it is switched off the page says when it arrives and offers no buttons", async () => {
+  api.extendStatus.mockResolvedValue({ ...status, installing: false });
+  render(<ExtendPane />);
+  expect(await screen.findByText(/Arriving in 0\.8\.5/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Install it/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Add GitPilot/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Add it/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Take files out/ })).toBeNull();
+  // What it does show is the plan: the commands, before anything runs them.
+  expect(screen.getAllByText("What GitPilot would do").length).toBe(2);
+});
+
+test("with it switched on, the buttons are there", async () => {
+  render(<ExtendPane />);
+  expect(await screen.findByRole("button", { name: /Install it/ })).toBeTruthy();
 });

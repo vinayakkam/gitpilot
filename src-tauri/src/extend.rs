@@ -38,6 +38,25 @@ use crate::error::{AppError, AppResult, ErrorKind};
 /// The name GitPilot would register itself under, in every host.
 pub const MCP_SERVER_NAME: &str = "gitpilot";
 
+/// Whether GitPilot will actually set anything up yet, and the release where it will.
+///
+/// The doing half is written, tested and merged; it is switched off. 0.8.3 ships the page that
+/// reads this machine and shows, command by command, what setting the tools up will do, and
+/// 0.8.5 turns this constant on. One line, so there is no half-wired state to reason about and
+/// no second implementation sitting on a branch going stale.
+pub const INSTALLING: bool = false;
+pub const ARRIVES_IN: &str = "0.8.5";
+
+/// The refusal every doing function gives while `INSTALLING` is off.
+fn not_yet() -> AppError {
+    AppError::new(
+        ErrorKind::InvalidInput,
+        format!(
+            "Setting the coding tools up arrives in GitPilot {ARRIVES_IN}. This version shows what it would do, and does none of it."
+        ),
+    )
+}
+
 /// A coding tool GitPilot can set up and hand work to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -187,6 +206,13 @@ pub struct ExtendStatus {
     pub mcp_tools: Vec<PlanStep>,
     /// The name GitPilot registers itself under.
     pub server_name: String,
+    /// Whether the buttons do anything yet. False until 0.8.5.
+    pub installing: bool,
+    /// This is Windows, where GitPilot can install Node.js itself. Asked of the build rather
+    /// than of the webview's user agent, which is a string a page can be lied to about.
+    pub windows: bool,
+    /// The release that turns the plan into a feature.
+    pub arrives_in: String,
 }
 
 /// A server the user is asking for, as typed. Checked here; registered in 0.8.5.
@@ -471,6 +497,9 @@ pub async fn status(claude_path: &str, opencode_path: &str) -> AppResult<ExtendS
             .map(|(name, what)| step(*what, format!("{MCP_SERVER_NAME}.{name}"), false))
             .collect(),
         server_name: MCP_SERVER_NAME.to_string(),
+        installing: INSTALLING,
+        windows: cfg!(windows),
+        arrives_in: ARRIVES_IN.to_string(),
     })
 }
 
@@ -663,8 +692,16 @@ fn tool_known(tool: CodingTool) -> Vec<PathBuf> {
     let bin = tool.bin();
     if cfg!(windows) {
         if let Some(appdata) = std::env::var_os("APPDATA") {
-            out.push(PathBuf::from(&appdata).join("npm").join(format!("{bin}.cmd")));
-            out.push(PathBuf::from(&appdata).join("npm").join(format!("{bin}.ps1")));
+            out.push(
+                PathBuf::from(&appdata)
+                    .join("npm")
+                    .join(format!("{bin}.cmd")),
+            );
+            out.push(
+                PathBuf::from(&appdata)
+                    .join("npm")
+                    .join(format!("{bin}.ps1")),
+            );
         }
         if let Some(pf) = std::env::var_os("ProgramFiles") {
             out.push(PathBuf::from(pf).join("nodejs").join(format!("{bin}.cmd")));
@@ -724,10 +761,19 @@ async fn run(program: &PathBuf, args: &[&str], timeout: Duration) -> (bool, Stri
 /// happened.
 fn tail(text: &str, lines: usize) -> String {
     let all: Vec<&str> = text.lines().collect();
-    all[all.len().saturating_sub(lines)..].join("\n").trim().to_string()
+    all[all.len().saturating_sub(lines)..]
+        .join("\n")
+        .trim()
+        .to_string()
 }
 
-fn report(what: &str, program: &std::path::Path, args: &[&str], ok: bool, output: String) -> InstallReport {
+fn report(
+    what: &str,
+    program: &std::path::Path,
+    args: &[&str],
+    ok: bool,
+    output: String,
+) -> InstallReport {
     InstallReport {
         what: what.to_string(),
         ran: format!("{} {}", program.display(), args.join(" ")),
@@ -763,7 +809,13 @@ async fn install_node() -> AppResult<InstallReport> {
         "--accept-source-agreements",
     ];
     let (ok, output) = run(&winget, &args, INSTALL_TIMEOUT).await;
-    Ok(report("Install Node.js, which brings npm", &winget, &args, ok, output))
+    Ok(report(
+        "Install Node.js, which brings npm",
+        &winget,
+        &args,
+        ok,
+        output,
+    ))
 }
 
 #[cfg(not(windows))]
@@ -783,6 +835,9 @@ async fn install_node() -> AppResult<InstallReport> {
 /// including the ones that failed. An install that goes wrong half way should leave the user
 /// knowing exactly which half.
 pub async fn install(tool: CodingTool) -> AppResult<Vec<InstallReport>> {
+    if !INSTALLING {
+        return Err(not_yet());
+    }
     let mut steps = Vec::new();
     let npm = match find_npm() {
         Some(p) => p,
@@ -795,7 +850,11 @@ pub async fn install(tool: CodingTool) -> AppResult<Vec<InstallReport>> {
             }
             // winget has just put npm somewhere this process's PATH has never heard of, so it
             // is looked for where an installer puts it rather than where PATH says.
-            match npm_known().into_iter().find(|p| p.is_file()).or_else(find_npm) {
+            match npm_known()
+                .into_iter()
+                .find(|p| p.is_file())
+                .or_else(find_npm)
+            {
                 Some(p) => p,
                 None => {
                     steps.push(InstallReport {
@@ -856,7 +915,10 @@ fn tool_bin(tool: CodingTool, configured: &str) -> AppResult<PathBuf> {
         .ok_or_else(|| {
             AppError::new(
                 ErrorKind::PathNotFound,
-                format!("{} isn't installed, so GitPilot can't set a server up in it.", tool.label()),
+                format!(
+                    "{} isn't installed, so GitPilot can't set a server up in it.",
+                    tool.label()
+                ),
             )
         })
 }
@@ -871,6 +933,9 @@ pub async fn mcp_add(
     server: &NewMcpServer,
     configured: &str,
 ) -> AppResult<InstallReport> {
+    if !INSTALLING {
+        return Err(not_yet());
+    }
     check_name(&server.name)?;
     check_command(&server.command, &server.args)?;
     let bin = tool_bin(tool, configured)?;
@@ -924,13 +989,31 @@ pub async fn mcp_add(
 }
 
 /// Takes one MCP server back out, again through the tool's own command.
-pub async fn mcp_remove(tool: CodingTool, name: &str, configured: &str) -> AppResult<InstallReport> {
+pub async fn mcp_remove(
+    tool: CodingTool,
+    name: &str,
+    configured: &str,
+) -> AppResult<InstallReport> {
+    if !INSTALLING {
+        return Err(not_yet());
+    }
     check_name(name)?;
     let bin = tool_bin(tool, configured)?;
     let name = name.trim().to_string();
     let args: Vec<String> = match tool {
-        CodingTool::ClaudeCode => vec!["mcp".into(), "remove".into(), name.clone(), "--scope".into(), "user".into()],
-        CodingTool::OpenCode => vec!["mcp".into(), "remove".into(), name.clone(), "--global".into()],
+        CodingTool::ClaudeCode => vec![
+            "mcp".into(),
+            "remove".into(),
+            name.clone(),
+            "--scope".into(),
+            "user".into(),
+        ],
+        CodingTool::OpenCode => vec![
+            "mcp".into(),
+            "remove".into(),
+            name.clone(),
+            "--global".into(),
+        ],
     };
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let (ok, output) = run(&bin, &refs, REGISTER_TIMEOUT).await;
@@ -945,8 +1028,13 @@ pub async fn mcp_remove(tool: CodingTool, name: &str, configured: &str) -> AppRe
 
 /// Registers GitPilot itself with a tool, as the server it would be.
 pub async fn register_self(tool: CodingTool, configured: &str) -> AppResult<InstallReport> {
-    let exe = std::env::current_exe()
-        .map_err(|e| AppError::new(ErrorKind::PathNotFound, "GitPilot can't work out where it is installed.").with_detail(e.to_string()))?;
+    let exe = std::env::current_exe().map_err(|e| {
+        AppError::new(
+            ErrorKind::PathNotFound,
+            "GitPilot can't work out where it is installed.",
+        )
+        .with_detail(e.to_string())
+    })?;
     mcp_add(
         tool,
         &NewMcpServer {
@@ -988,36 +1076,56 @@ mod doing_tests {
 
     #[test]
     fn the_tail_keeps_the_end_of_a_long_output() {
-        let text = (1..=100).map(|i| i.to_string()).collect::<Vec<_>>().join("\n");
+        let text = (1..=100)
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
         assert_eq!(tail(&text, 3), "98\n99\n100");
         assert_eq!(tail("one line", 10), "one line");
         assert_eq!(tail("", 10), "");
     }
 
     #[tokio::test]
-    async fn a_server_the_user_got_wrong_is_refused_before_anything_runs() {
-        // No tool needs to be installed for this: the name is checked first, on purpose.
-        let bad = NewMcpServer {
-            name: "two words".into(),
-            command: "npx".into(),
-            args: vec![],
-        };
-        let err = mcp_add(CodingTool::ClaudeCode, &bad, "").await.unwrap_err();
-        assert_eq!(err.kind, ErrorKind::InvalidInput);
-    }
-
-    #[tokio::test]
-    async fn setting_a_server_up_in_a_tool_that_is_not_there_says_so_rather_than_guessing() {
-        let fine = NewMcpServer {
+    async fn nothing_is_set_up_while_the_gate_is_off() {
+        // The whole of 0.8.3's promise, as a test: the code is here and it does not run.
+        // Asserting on a constant is the point -- clippy is told so rather than worked around.
+        #[allow(clippy::assertions_on_constants)]
+        {
+            assert!(!INSTALLING, "turning this on is a release of its own");
+        }
+        let server = NewMcpServer {
             name: "files".into(),
             command: "npx".into(),
             args: vec!["-y".into(), "fs".into()],
         };
-        // A path that cannot exist, so this does not depend on what the machine has.
-        let err = mcp_add(CodingTool::OpenCode, &fine, "/nowhere/at/all/opencode")
-            .await
-            .unwrap_err();
-        assert_eq!(err.kind, ErrorKind::PathNotFound);
+        for e in [
+            install(CodingTool::ClaudeCode).await.unwrap_err(),
+            mcp_add(CodingTool::ClaudeCode, &server, "")
+                .await
+                .unwrap_err(),
+            mcp_remove(CodingTool::OpenCode, "files", "")
+                .await
+                .unwrap_err(),
+            register_self(CodingTool::OpenCode, "").await.unwrap_err(),
+        ] {
+            assert_eq!(e.kind, ErrorKind::InvalidInput);
+            assert!(e.message.contains(ARRIVES_IN), "{}", e.message);
+        }
+    }
+
+    /// What the checks do once the gate is on: they run before anything else, so a name the
+    /// user got wrong never reaches a command line.
+    #[test]
+    fn the_checks_that_guard_the_doing_run_before_it() {
+        assert!(check_name("two words").is_err());
+        assert!(check_command(
+            "npx",
+            &["a
+b"
+            .into()]
+        )
+        .is_err());
+        assert!(check_name("files").is_ok() && check_command("npx", &["-y".into()]).is_ok());
     }
 
     #[tokio::test]
