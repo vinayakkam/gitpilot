@@ -58,7 +58,7 @@ function EarlierVersions() {
           void load();
         }}
       >
-        Earlier versions…
+        Other versions…
       </Button>
     );
   }
@@ -66,7 +66,7 @@ function EarlierVersions() {
   return (
     <div className="flex flex-col gap-2 rounded border border-border p-3">
       <div className="flex items-center gap-2">
-        <p className="flex-1 text-base font-medium">Earlier versions</p>
+        <p className="flex-1 text-base font-medium">Other versions</p>
         <Button size="sm" variant="ghost" onClick={() => void load()} loading={loading}>
           Refresh
         </Button>
@@ -75,7 +75,8 @@ function EarlierVersions() {
         </Button>
       </div>
       <p className="text-sm text-muted">
-        If a newer version is worse for you, go back to one that worked. GitPilot downloads the file for the way this copy
+        Move to any published version, forwards or back: if a newer one is worse for you, go back to one that
+        worked, and if you are early for a pre-release, it is here too. GitPilot downloads the file for the way this copy
         was installed{support?.installKind ? ` (${support.installKind})` : ""} and leaves installing it to you — nothing is
         replaced behind your back. Your repositories, settings and keys are untouched either way.
       </p>
@@ -89,6 +90,7 @@ function EarlierVersions() {
               {r.name}
               {r.current && <span className="ml-1.5 text-sm text-muted">· running now</span>}
               {r.prerelease && <span className="ml-1.5 text-sm text-muted">· pre-release</span>}
+              {r.newer && !r.current && <span className="ml-1.5 text-sm text-muted">· newer than this one</span>}
             </span>
             {r.publishedAt && (
               <span className="shrink-0 text-sm text-muted" title={absoluteTime(Date.parse(r.publishedAt) / 1000)}>
@@ -115,7 +117,7 @@ function EarlierVersions() {
                   notify({ tone: "info", title: `Downloading ${r.assetName}`, body: "Run it once it has downloaded to replace this version." });
                 }}
               >
-                {r.current ? "Installed" : "Download"}
+                {r.current ? "Installed" : r.newer ? "Upgrade" : "Go back to this"}
               </Button>
             ) : (
               <span className="shrink-0 text-sm text-faint" title={`This release has no ${support?.installKind ?? "matching"} file`}>
@@ -182,6 +184,13 @@ export function UpdateSettings() {
         </p>
       )}
       <EarlierVersions />
+      <Switch
+        label="Offer pre-releases"
+        description="Counts a beta as a version worth telling you about. GitPilot hands you the file and leaves installing it to you, as it does for any version that isn't the current release."
+        checked={settings.prereleaseUpdates}
+        disabled={dev}
+        onChange={(prereleaseUpdates) => void saveSettings({ prereleaseUpdates })}
+      />
       <Switch
         label="Check for updates automatically"
         description="Looks for a new version when GitPilot starts, at most once a day. Nothing is installed without asking you."

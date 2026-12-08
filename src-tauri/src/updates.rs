@@ -190,6 +190,8 @@ pub struct PastRelease {
     pub page_url: String,
     /// This is the version running now.
     pub current: bool,
+    /// It is newer than the running version: going to it is an upgrade, not a step back.
+    pub newer: bool,
 }
 
 /// The end of the file name that belongs to this kind of install.
@@ -262,12 +264,68 @@ pub fn parse_releases(
                     .and_then(|u| u.as_str())
                     .unwrap_or("")
                     .to_string(),
+                newer: newer_than(&version, running),
                 version,
                 tag,
             })
         })
         .take(MAX_RELEASES)
         .collect()
+}
+
+/// Compares two versions the way releases are numbered here: `0.9.0` is newer than `0.8.12`,
+/// and a pre-release is older than the release it leads to (`0.9.0-beta.1` < `0.9.0`).
+///
+/// Written out rather than pulled in: the only versions it ever sees are GitPilot's own tags,
+/// and a dependency for `a.b.c` plus an optional suffix is not worth the supply chain.
+pub fn newer_than(candidate: &str, running: &str) -> bool {
+    fn parts(v: &str) -> (Vec<u32>, bool) {
+        let (core, rest) = match v.split_once(['-', '+']) {
+            Some((c, r)) => (c, !r.is_empty()),
+            None => (v, false),
+        };
+        let nums = core
+            .split('.')
+            .map(|p| p.trim().parse::<u32>().unwrap_or(0))
+            .collect();
+        (nums, rest)
+    }
+    let (a, a_pre) = parts(candidate.trim().trim_start_matches('v'));
+    let (b, b_pre) = parts(running.trim().trim_start_matches('v'));
+    for i in 0..a.len().max(b.len()) {
+        let x = a.get(i).copied().unwrap_or(0);
+        let y = b.get(i).copied().unwrap_or(0);
+        if x != y {
+            return x > y;
+        }
+    }
+    // Same numbers: a release is newer than its own pre-release, and nothing else differs.
+    b_pre && !a_pre
+}
+
+/// The newest published version, or `None` when the running one is already it.
+///
+/// `include_prereleases` is the user's own switch (Settings → Updates). Off, this sees exactly
+/// what the updater sees; on, a beta counts as something to offer -- and because a pre-release
+/// is handed over as a file to run rather than installed in place, saying yes to one is still
+/// a decision the user makes with their eyes open.
+pub fn newest_of(
+    releases: &[PastRelease],
+    running: &str,
+    include_prereleases: bool,
+) -> Option<PastRelease> {
+    releases
+        .iter()
+        .filter(|r| include_prereleases || !r.prerelease)
+        .filter(|r| newer_than(&r.version, running))
+        .max_by(|a, b| {
+            if newer_than(&a.version, &b.version) {
+                std::cmp::Ordering::Greater
+            } else {
+                std::cmp::Ordering::Less
+            }
+        })
+        .cloned()
 }
 
 /// Every published version, newest first, with the file for this computer where there is one.
@@ -390,5 +448,70 @@ mod downgrade_tests {
         let list = parse_releases(&sample(), "dev", "0.8.0");
         assert!(list.iter().all(|r| r.asset_url.is_none()));
         assert_eq!(asset_suffix("dev"), None);
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    #[test]
+    fn versions_compare_by_number_not_by_text() {
+        assert!(newer_than("0.9.0", "0.8.12"));
+        assert!(newer_than("0.8.12", "0.8.9")); // the one a string comparison gets wrong
+        assert!(newer_than("1.0.0", "0.99.99"));
+        assert!(!newer_than("0.8.2", "0.8.2"));
+        assert!(!newer_than("0.8.1", "0.8.2"));
+        assert!(newer_than("v0.8.3", "0.8.2"));
+    }
+
+    #[test]
+    fn a_prerelease_leads_to_its_release_rather_than_following_it() {
+        assert!(newer_than("0.9.0-beta.1", "0.8.2"));
+        assert!(newer_than("0.9.0", "0.9.0-beta.1"));
+        assert!(!newer_than("0.9.0-beta.1", "0.9.0"));
+        assert!(!newer_than("0.9.0-beta.1", "0.9.0-beta.2")); // same numbers, both pre: neither
+    }
+
+    fn rel(version: &str, prerelease: bool) -> PastRelease {
+        PastRelease {
+            version: version.into(),
+            tag: format!("v{version}"),
+            name: format!("GitPilot v{version}"),
+            published_at: None,
+            prerelease,
+            asset_url: None,
+            asset_name: None,
+            asset_size: None,
+            page_url: String::new(),
+            current: false,
+            newer: false,
+        }
+    }
+
+    #[test]
+    fn prereleases_are_offered_only_when_the_user_asked_for_them() {
+        let all = vec![
+            rel("0.9.0-beta.1", true),
+            rel("0.8.2", false),
+            rel("0.8.1", false),
+        ];
+        assert_eq!(newest_of(&all, "0.8.1", false).unwrap().version, "0.8.2");
+        assert_eq!(
+            newest_of(&all, "0.8.1", true).unwrap().version,
+            "0.9.0-beta.1"
+        );
+        // Nothing newer than what is running means nothing to offer, either way.
+        assert!(newest_of(&all, "0.9.0-beta.1", true).is_none());
+        assert!(newest_of(&all, "0.8.2", false).is_none());
+    }
+
+    #[test]
+    fn somebody_on_a_beta_is_still_offered_the_release_it_led_to() {
+        let all = vec![rel("0.9.0", false), rel("0.9.0-beta.1", true)];
+        assert_eq!(
+            newest_of(&all, "0.9.0-beta.1", false).unwrap().version,
+            "0.9.0"
+        );
     }
 }

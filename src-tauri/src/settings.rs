@@ -393,6 +393,10 @@ pub struct Settings {
     pub dismissed_tips: Vec<String>,
     /// Look for a new version on startup (at most once a day).
     pub check_for_updates: bool,
+    /// Count pre-releases as versions worth offering. Off by default: a pre-release is for
+    /// somebody who has said they want to be early, not for everybody who leaves updates on.
+    #[serde(default)]
+    pub prerelease_updates: bool,
     /// A version the user said no to. GitPilot stops offering that one, and only that one: the
     /// next release asks again, so saying "not this one" never means "never again".
     #[serde(default)]
@@ -435,6 +439,7 @@ impl Default for Settings {
             tips: true,
             dismissed_tips: Vec::new(),
             check_for_updates: true,
+            prerelease_updates: false,
             skipped_update: String::new(),
             last_repo_id: None,
         }

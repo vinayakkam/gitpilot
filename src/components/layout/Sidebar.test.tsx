@@ -34,7 +34,7 @@ describe("Sidebar", () => {
     window.matchMedia = vi.fn().mockImplementation(media(false));
     api.settingsGet.mockResolvedValue({
       ...settings,
-      sidebar: { order: [], hidden: ["graph"], showGroups: false, showCounts: true },
+      sidebar: { order: [], hidden: ["files"], showGroups: false, showCounts: true },
     });
     render(<AppStoreProvider><RepoActionsProvider><Sidebar /></RepoActionsProvider></AppStoreProvider>);
 
@@ -60,8 +60,8 @@ describe("arrangeSections", () => {
   });
 
   it("puts the arranged ones where the user put them", () => {
-    const out = ids(arrangeSections({ order: ["graph", "changes"], hidden: [] }));
-    expect(out.indexOf("graph")).toBeLessThan(out.indexOf("changes"));
+    const out = ids(arrangeSections({ order: ["files", "changes"], hidden: [] }));
+    expect(out.indexOf("files")).toBeLessThan(out.indexOf("changes"));
     // Nothing is lost on the way.
     expect(out.length).toBe(SECTIONS.length);
   });
@@ -75,15 +75,15 @@ describe("arrangeSections", () => {
   });
 
   it("leaves out what the user hid", () => {
-    const out = ids(arrangeSections({ order: [], hidden: ["graph", "pulls"] }));
-    expect(out).not.toContain("graph");
+    const out = ids(arrangeSections({ order: [], hidden: ["files", "pulls"] }));
+    expect(out).not.toContain("files");
     expect(out).not.toContain("pulls");
     expect(out).toContain("changes");
   });
 
   it("still shows the section you are looking at, even if it is hidden", () => {
     // Hiding the page you are on must not leave you with no way back to it.
-    const out = ids(arrangeSections({ order: [], hidden: ["graph"] }, "graph"));
-    expect(out).toContain("graph");
+    const out = ids(arrangeSections({ order: [], hidden: ["files"] }, "files"));
+    expect(out).toContain("files");
   });
 });

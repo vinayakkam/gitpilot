@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.8.2 — unreleased
+
+### Graph is gone
+- **The Graph view has been removed.** It was drawn three times — lanes, then a tree, then a
+  rebuilt tree — and none of them earned the place they took up: the tree was a picture of
+  something that is not shaped like a tree, and turned back into lanes it was History with the
+  rows on their side. The view, its layout (`src/lib/tree.ts`) and its colours are deleted, and
+  the sidebar is one section shorter. **History still draws its lanes** down the side of the
+  list, which is the part of it that was ever useful.
+
+### Pre-releases, and moving between versions
+- **Pre-releases, if you ask for them.** Settings → Updates has a switch. Off, GitPilot sees
+  exactly what it always saw: the newest full release. On, a beta counts as something worth
+  telling you about — offered in the sidebar like any other version, and turned down the same
+  way. A pre-release is handed to you as the file for the way this copy was installed; it is
+  never installed in place, because being early is a decision you make each time.
+- **Earlier versions is now Other versions**, and it goes both ways: every published version,
+  with the newer ones marked and labelled Upgrade rather than Go back to this.
+- Versions are compared properly at last: 0.8.12 is newer than 0.8.9, and `0.9.0-beta.1` comes
+  before `0.9.0` rather than after it.
+
+### Command line and MCP (still the framework; 0.8.5 does it)
+- **It is about your tools now, not GitPilot's own command.** The page reports whether Claude
+  Code and OpenCode are on this machine and which versions, what GitPilot would run to install
+  either of them (`npm install -g …`, with a fixed argument vector — never a script piped into
+  a shell), and where each keeps its MCP servers.
+- **It reads what each tool already has.** The servers registered with Claude Code and OpenCode
+  are listed, read from their own configuration files, with GitPilot's own entry marked when it
+  is there.
+- **Ask for a server and see the command first.** Type the name and what starts it, and GitPilot
+  shows the exact command it would run — through each tool's own `mcp add`, never by GitPilot
+  rewriting somebody's configuration file. The name and the arguments are checked before they
+  are shown, let alone run.
+- **GitPilot as an MCP server** is part of the plan: the six read-only things an agent could ask
+  it about a repository are listed, so what it would expose is on the screen before it exists.
+- Still: nothing on that page installs or writes anything, and a test holds it to that.
+
 ## 0.8.1 — 2026-12-08
 
 ### Files
