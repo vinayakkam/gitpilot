@@ -45,8 +45,11 @@ export function periodOf(unixSeconds: number, now: number = Date.now() / 1000): 
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
-  const first = parts[0]![0]!;
-  const last = parts.length > 1 ? parts[parts.length - 1]![0]! : "";
+  // By code point, not by code unit: an emoji or an astral character is one letter here and
+  // two array slots in a JavaScript string, and half of one renders as a replacement square.
+  const firstOf = (word: string) => Array.from(word)[0] ?? "";
+  const first = firstOf(parts[0]!);
+  const last = parts.length > 1 ? firstOf(parts[parts.length - 1]!) : "";
   return (first + last).toUpperCase();
 }
 

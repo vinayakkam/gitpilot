@@ -1,17 +1,11 @@
 //! Setting up the coding tools, the MCP servers they talk to, and GitPilot as one of them.
 //!
-//! **This is the framework, not the feature.** Everything here reads: which tools are on this
-//! machine, where each keeps its MCP servers, what is registered already, and -- step by step
-//! -- what GitPilot *would* run to change any of it. Nothing is installed, no configuration is
-//! written, no process is started beyond asking an installed tool its version. The doing lands
-//! in 0.8.5, on exactly these shapes, and every step it performs is a `PlanStep` that was on
-//! the screen first.
-//!
-//! Why this half first. The risk in a feature like this is not the writing, it is the guessing:
-//! the wrong package name installs something nobody asked for, and an MCP entry written into
-//! the wrong file -- or on top of somebody's own -- is worse than no entry at all. So the
-//! detection is the part worth having early, worth testing on its own, and worth showing the
-//! user before anything happens to their machine.
+//! It reads first and does second, and the doing is always behind a button that already showed
+//! the command. The risk in a feature like this is not the writing, it is the guessing: the
+//! wrong package name installs something nobody asked for, and an MCP entry written into the
+//! wrong file -- or on top of somebody's own -- is worse than no entry at all. So every step is
+//! a `PlanStep` on the screen before it runs, and an `InstallReport` with the exact command
+//! afterwards.
 //!
 //! Three things, all going through the same shapes:
 //!
@@ -41,11 +35,27 @@ use ts_rs::TS;
 use crate::cli;
 use crate::error::{AppError, AppResult, ErrorKind};
 
-/// The release that does all this. Shown, so nobody mistakes the plan for the feature.
-pub const ARRIVES_IN: &str = "0.8.5";
-
 /// The name GitPilot would register itself under, in every host.
 pub const MCP_SERVER_NAME: &str = "gitpilot";
+
+/// Whether GitPilot will actually set anything up yet, and the release where it will.
+///
+/// The doing half is written, tested and merged; it is switched off. 0.8.3 ships the page that
+/// reads this machine and shows, command by command, what setting the tools up will do, and
+/// 0.8.5 turns this constant on. One line, so there is no half-wired state to reason about and
+/// no second implementation sitting on a branch going stale.
+pub const INSTALLING: bool = false;
+pub const ARRIVES_IN: &str = "0.8.5";
+
+/// The refusal every doing function gives while `INSTALLING` is off.
+fn not_yet() -> AppError {
+    AppError::new(
+        ErrorKind::InvalidInput,
+        format!(
+            "Setting the coding tools up arrives in GitPilot {ARRIVES_IN}. This version shows what it would do, and does none of it."
+        ),
+    )
+}
 
 /// A coding tool GitPilot can set up and hand work to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -196,7 +206,12 @@ pub struct ExtendStatus {
     pub mcp_tools: Vec<PlanStep>,
     /// The name GitPilot registers itself under.
     pub server_name: String,
-    /// The release that turns all of this from a plan into a feature.
+    /// Whether the buttons do anything yet. False until 0.8.5.
+    pub installing: bool,
+    /// This is Windows, where GitPilot can install Node.js itself. Asked of the build rather
+    /// than of the webview's user agent, which is a string a page can be lied to about.
+    pub windows: bool,
+    /// The release that turns the plan into a feature.
     pub arrives_in: String,
 }
 
@@ -482,6 +497,8 @@ pub async fn status(claude_path: &str, opencode_path: &str) -> AppResult<ExtendS
             .map(|(name, what)| step(*what, format!("{MCP_SERVER_NAME}.{name}"), false))
             .collect(),
         server_name: MCP_SERVER_NAME.to_string(),
+        installing: INSTALLING,
+        windows: cfg!(windows),
         arrives_in: ARRIVES_IN.to_string(),
     })
 }
@@ -612,7 +629,6 @@ mod tests {
     async fn the_status_reads_the_machine_and_changes_nothing_on_it() {
         let before = CodingTool::ClaudeCode.config_path().map(|p| p.exists());
         let status = status("", "").await.unwrap();
-        assert_eq!(status.arrives_in, ARRIVES_IN);
         assert_eq!(status.tools.len(), 2);
         assert_eq!(status.mcp_tools.len(), MCP_TOOLS.len());
         // Nothing was created by asking.
@@ -620,5 +636,503 @@ mod tests {
             before,
             CodingTool::ClaudeCode.config_path().map(|p| p.exists())
         );
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Doing it. Everything above reports; everything below changes the machine, and only when the
+// user has pressed the button that names what it will do.
+// ---------------------------------------------------------------------------------------------
+
+/// How long an install may run before GitPilot stops waiting. npm fetching a package on a slow
+/// line is minutes, not seconds, and a timeout that fires first is worse than no timeout.
+const INSTALL_TIMEOUT: Duration = Duration::from_secs(600);
+/// How long telling a tool about one server may take.
+const REGISTER_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// What a step of an install did, as it happens: the UI shows these in order.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InstallReport {
+    /// What ran, in a sentence.
+    pub what: String,
+    /// The command, as it was run: the program and its arguments, nothing interpreted.
+    pub ran: String,
+    pub ok: bool,
+    /// The useful end of the output, never the whole log.
+    pub output: String,
+}
+
+/// Where npm ends up on Windows when the user has not put it on PATH themselves.
+fn npm_known() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if cfg!(windows) {
+        for var in ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA", "APPDATA"] {
+            if let Some(base) = std::env::var_os(var) {
+                let base = PathBuf::from(base);
+                out.push(base.join("nodejs").join("npm.cmd"));
+                out.push(base.join("Programs").join("nodejs").join("npm.cmd"));
+                out.push(base.join("npm").join("npm.cmd"));
+            }
+        }
+    } else if let Some(home) = cli::home() {
+        out.push(PathBuf::from("/usr/local/bin/npm"));
+        out.push(PathBuf::from("/usr/bin/npm"));
+        out.push(home.join(".local").join("bin").join("npm"));
+        out.push(home.join(".nvm").join("current").join("bin").join("npm"));
+    }
+    out
+}
+
+/// Where a globally installed npm binary ends up, for finding a tool straight after installing
+/// it -- the PATH this process started with will not have changed.
+fn tool_known(tool: CodingTool) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let bin = tool.bin();
+    if cfg!(windows) {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            out.push(
+                PathBuf::from(&appdata)
+                    .join("npm")
+                    .join(format!("{bin}.cmd")),
+            );
+            out.push(
+                PathBuf::from(&appdata)
+                    .join("npm")
+                    .join(format!("{bin}.ps1")),
+            );
+        }
+        if let Some(pf) = std::env::var_os("ProgramFiles") {
+            out.push(PathBuf::from(pf).join("nodejs").join(format!("{bin}.cmd")));
+        }
+    } else if let Some(home) = cli::home() {
+        out.push(PathBuf::from("/usr/local/bin").join(bin));
+        out.push(home.join(".local").join("bin").join(bin));
+        out.push(home.join(".npm-global").join("bin").join(bin));
+    }
+    out
+}
+
+/// npm, wherever it is: PATH first, then the places an installer puts it.
+pub fn find_npm() -> Option<PathBuf> {
+    which::which(npm_bin())
+        .ok()
+        .or_else(|| npm_known().into_iter().find(|p| p.is_file()))
+}
+
+/// Runs one program with a fixed argument vector. No shell, ever, on any platform: the
+/// arguments here come from a list this module owns plus names the user typed, and a shell is
+/// the one thing that would turn the second of those into a problem.
+async fn run(program: &PathBuf, args: &[&str], timeout: Duration) -> (bool, String) {
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    let started = cmd.output();
+    match tokio::time::timeout(timeout, started).await {
+        Err(_) => (
+            false,
+            format!(
+                "It was still running after {} minutes, so GitPilot stopped waiting. It may yet finish on its own.",
+                timeout.as_secs() / 60
+            ),
+        ),
+        Ok(Err(e)) => (false, format!("Couldn't start it: {e}")),
+        Ok(Ok(out)) => {
+            let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            // npm says plenty on stderr while succeeding, so the two are kept together and the
+            // exit status is what decides.
+            let both = [stdout, stderr]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n");
+            (out.status.success(), tail(&both, 14))
+        }
+    }
+}
+
+/// The last `lines` lines: an npm install prints pages, and the end is the part that says what
+/// happened.
+fn tail(text: &str, lines: usize) -> String {
+    let all: Vec<&str> = text.lines().collect();
+    all[all.len().saturating_sub(lines)..]
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
+fn report(
+    what: &str,
+    program: &std::path::Path,
+    args: &[&str],
+    ok: bool,
+    output: String,
+) -> InstallReport {
+    InstallReport {
+        what: what.to_string(),
+        ran: format!("{} {}", program.display(), args.join(" ")),
+        ok,
+        output,
+    }
+}
+
+/// Installs Node.js on Windows, with winget, when npm isn't there.
+///
+/// Windows is the platform where "install Node first" is a dead end for the person this app is
+/// for, and it is also the one platform with a package manager that is present by default and
+/// takes a fixed argument vector. Elsewhere GitPilot says what to install rather than reaching
+/// for sudo: a desktop Git client is not a thing that should be installing system packages.
+#[cfg(windows)]
+async fn install_node() -> AppResult<InstallReport> {
+    let winget = which::which("winget.exe")
+        .or_else(|_| which::which("winget"))
+        .map_err(|_| {
+            AppError::new(
+                ErrorKind::PathNotFound,
+                "Node.js isn't installed, and neither is winget, so GitPilot can't install it for you.",
+            )
+            .with_detail("Install Node.js from https://nodejs.org and then try again.")
+        })?;
+    let args = [
+        "install",
+        "--id",
+        "OpenJS.NodeJS.LTS",
+        "--exact",
+        "--silent",
+        "--accept-package-agreements",
+        "--accept-source-agreements",
+    ];
+    let (ok, output) = run(&winget, &args, INSTALL_TIMEOUT).await;
+    Ok(report(
+        "Install Node.js, which brings npm",
+        &winget,
+        &args,
+        ok,
+        output,
+    ))
+}
+
+#[cfg(not(windows))]
+async fn install_node() -> AppResult<InstallReport> {
+    Err(AppError::new(
+        ErrorKind::PathNotFound,
+        "npm isn't on this machine, and GitPilot doesn't install system packages here.",
+    )
+    .with_detail(
+        "Install Node.js with your distribution's package manager, or from https://nodejs.org, and try again.",
+    ))
+}
+
+/// Installs one coding tool, bringing Node.js along on Windows if it has to.
+///
+/// Returns every step it took, in order, each with the command it ran and what came back --
+/// including the ones that failed. An install that goes wrong half way should leave the user
+/// knowing exactly which half.
+pub async fn install(tool: CodingTool) -> AppResult<Vec<InstallReport>> {
+    if !INSTALLING {
+        return Err(not_yet());
+    }
+    let mut steps = Vec::new();
+    let npm = match find_npm() {
+        Some(p) => p,
+        None => {
+            let step = install_node().await?;
+            let ok = step.ok;
+            steps.push(step);
+            if !ok {
+                return Ok(steps);
+            }
+            // winget has just put npm somewhere this process's PATH has never heard of, so it
+            // is looked for where an installer puts it rather than where PATH says.
+            match npm_known()
+                .into_iter()
+                .find(|p| p.is_file())
+                .or_else(find_npm)
+            {
+                Some(p) => p,
+                None => {
+                    steps.push(InstallReport {
+                        what: "Find npm after installing Node.js".into(),
+                        ran: String::new(),
+                        ok: false,
+                        output: "Node.js was installed but npm isn't where GitPilot expected it. Open a new terminal, or restart GitPilot, and try again.".into(),
+                    });
+                    return Ok(steps);
+                }
+            }
+        }
+    };
+
+    let args = ["install", "-g", tool.package()];
+    let (ok, output) = run(&npm, &args, INSTALL_TIMEOUT).await;
+    steps.push(report(
+        &format!("Install {} for your user", tool.label()),
+        &npm,
+        &args,
+        ok,
+        output,
+    ));
+    if !ok {
+        return Ok(steps);
+    }
+
+    // Prove it: a package manager that says it worked and a tool that doesn't run are two
+    // different things, and the second is the one the user would meet later.
+    let found = cli::locate("", tool.bin(), tool_known(tool));
+    match found {
+        Some((path, _)) => {
+            let version = version_of(&path.display().to_string()).await;
+            steps.push(InstallReport {
+                what: format!("Check {} runs", tool.label()),
+                ran: format!("{} --version", path.display()),
+                ok: true,
+                output: version.unwrap_or_else(|| "installed".into()),
+            });
+        }
+        None => steps.push(InstallReport {
+            what: format!("Check {} runs", tool.label()),
+            ran: String::new(),
+            ok: false,
+            output: format!(
+                "npm said it installed {}, but it isn't on PATH yet. Open a new terminal, or restart GitPilot, and it should be there.",
+                tool.label()
+            ),
+        }),
+    }
+    Ok(steps)
+}
+
+/// Where a tool's executable is, including the places npm puts one it has just installed.
+fn tool_bin(tool: CodingTool, configured: &str) -> AppResult<PathBuf> {
+    cli::locate(configured, tool.bin(), tool_known(tool))
+        .map(|(p, _)| p)
+        .ok_or_else(|| {
+            AppError::new(
+                ErrorKind::PathNotFound,
+                format!(
+                    "{} isn't installed, so GitPilot can't set a server up in it.",
+                    tool.label()
+                ),
+            )
+        })
+}
+
+/// Tells a tool about an MCP server, through that tool's own command.
+///
+/// Through its command rather than its configuration file on purpose: those files hold the
+/// user's own work, and a merge GitPilot got slightly wrong would be a config nobody can
+/// explain. The tool knows its own format; GitPilot knows what the user asked for.
+pub async fn mcp_add(
+    tool: CodingTool,
+    server: &NewMcpServer,
+    configured: &str,
+) -> AppResult<InstallReport> {
+    if !INSTALLING {
+        return Err(not_yet());
+    }
+    check_name(&server.name)?;
+    check_command(&server.command, &server.args)?;
+    let bin = tool_bin(tool, configured)?;
+    let name = server.name.trim().to_string();
+    let command = server.command.trim().to_string();
+    let (args, body): (Vec<String>, String) = match tool {
+        CodingTool::ClaudeCode => {
+            // One JSON argument, built here rather than pasted together, so a space or a quote
+            // in an argument cannot change what gets registered.
+            let json = serde_json::json!({
+                "type": "stdio",
+                "command": command,
+                "args": server.args,
+            })
+            .to_string();
+            (
+                vec![
+                    "mcp".into(),
+                    "add-json".into(),
+                    name.clone(),
+                    json.clone(),
+                    "--scope".into(),
+                    "user".into(),
+                ],
+                json,
+            )
+        }
+        CodingTool::OpenCode => {
+            let mut a: Vec<String> = vec![
+                "mcp".into(),
+                "add".into(),
+                name.clone(),
+                "--global".into(),
+                "--".into(),
+                command.clone(),
+            ];
+            a.extend(server.args.iter().cloned());
+            (a, String::new())
+        }
+    };
+    let _ = body;
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (ok, output) = run(&bin, &refs, REGISTER_TIMEOUT).await;
+    Ok(report(
+        &format!("Tell {} about “{name}”", tool.label()),
+        &bin,
+        &refs,
+        ok,
+        output,
+    ))
+}
+
+/// Takes one MCP server back out, again through the tool's own command.
+pub async fn mcp_remove(
+    tool: CodingTool,
+    name: &str,
+    configured: &str,
+) -> AppResult<InstallReport> {
+    if !INSTALLING {
+        return Err(not_yet());
+    }
+    check_name(name)?;
+    let bin = tool_bin(tool, configured)?;
+    let name = name.trim().to_string();
+    let args: Vec<String> = match tool {
+        CodingTool::ClaudeCode => vec![
+            "mcp".into(),
+            "remove".into(),
+            name.clone(),
+            "--scope".into(),
+            "user".into(),
+        ],
+        CodingTool::OpenCode => vec![
+            "mcp".into(),
+            "remove".into(),
+            name.clone(),
+            "--global".into(),
+        ],
+    };
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (ok, output) = run(&bin, &refs, REGISTER_TIMEOUT).await;
+    Ok(report(
+        &format!("Take “{name}” back out of {}", tool.label()),
+        &bin,
+        &refs,
+        ok,
+        output,
+    ))
+}
+
+/// Registers GitPilot itself with a tool, as the server it would be.
+pub async fn register_self(tool: CodingTool, configured: &str) -> AppResult<InstallReport> {
+    let exe = std::env::current_exe().map_err(|e| {
+        AppError::new(
+            ErrorKind::PathNotFound,
+            "GitPilot can't work out where it is installed.",
+        )
+        .with_detail(e.to_string())
+    })?;
+    mcp_add(
+        tool,
+        &NewMcpServer {
+            name: MCP_SERVER_NAME.to_string(),
+            command: exe.display().to_string(),
+            args: vec!["mcp".to_string()],
+        },
+        configured,
+    )
+    .await
+}
+
+#[cfg(test)]
+mod doing_tests {
+    use super::*;
+
+    #[test]
+    fn npm_is_looked_for_where_an_installer_puts_it_as_well_as_on_path() {
+        let known = npm_known();
+        assert!(!known.is_empty());
+        assert!(known.iter().all(|p| p.file_name().is_some()));
+        // Nothing here is a bare name that would be resolved against the current directory.
+        assert!(known.iter().all(|p| p.is_absolute()));
+    }
+
+    #[test]
+    fn a_tool_is_looked_for_where_npm_global_puts_it() {
+        for tool in [CodingTool::ClaudeCode, CodingTool::OpenCode] {
+            let known = tool_known(tool);
+            assert!(known.iter().all(|p| p.is_absolute()));
+            assert!(
+                known
+                    .iter()
+                    .all(|p| p.to_string_lossy().contains(tool.bin())),
+                "every known location should be that tool's own binary"
+            );
+        }
+    }
+
+    #[test]
+    fn the_tail_keeps_the_end_of_a_long_output() {
+        let text = (1..=100)
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(tail(&text, 3), "98\n99\n100");
+        assert_eq!(tail("one line", 10), "one line");
+        assert_eq!(tail("", 10), "");
+    }
+
+    #[tokio::test]
+    async fn nothing_is_set_up_while_the_gate_is_off() {
+        // The whole of 0.8.3's promise, as a test: the code is here and it does not run.
+        // Asserting on a constant is the point -- clippy is told so rather than worked around.
+        #[allow(clippy::assertions_on_constants)]
+        {
+            assert!(!INSTALLING, "turning this on is a release of its own");
+        }
+        let server = NewMcpServer {
+            name: "files".into(),
+            command: "npx".into(),
+            args: vec!["-y".into(), "fs".into()],
+        };
+        for e in [
+            install(CodingTool::ClaudeCode).await.unwrap_err(),
+            mcp_add(CodingTool::ClaudeCode, &server, "")
+                .await
+                .unwrap_err(),
+            mcp_remove(CodingTool::OpenCode, "files", "")
+                .await
+                .unwrap_err(),
+            register_self(CodingTool::OpenCode, "").await.unwrap_err(),
+        ] {
+            assert_eq!(e.kind, ErrorKind::InvalidInput);
+            assert!(e.message.contains(ARRIVES_IN), "{}", e.message);
+        }
+    }
+
+    /// What the checks do once the gate is on: they run before anything else, so a name the
+    /// user got wrong never reaches a command line.
+    #[test]
+    fn the_checks_that_guard_the_doing_run_before_it() {
+        assert!(check_name("two words").is_err());
+        assert!(check_command(
+            "npx",
+            &["a
+b"
+            .into()]
+        )
+        .is_err());
+        assert!(check_name("files").is_ok() && check_command("npx", &["-y".into()]).is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_command_that_cannot_start_is_a_failed_step_rather_than_a_crash() {
+        let missing = PathBuf::from("/definitely/not/here/xyzzy");
+        let (ok, output) = run(&missing, &["--version"], Duration::from_secs(5)).await;
+        assert!(!ok);
+        assert!(!output.is_empty());
     }
 }

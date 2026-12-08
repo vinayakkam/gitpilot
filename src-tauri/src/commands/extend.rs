@@ -1,7 +1,7 @@
 //! Setting up the coding tools and their MCP servers.
 //!
-//! Both commands only read: one reports the machine, the other says what setting a server up
-//! would do. The doing lands in 0.8.5 (see `extend.rs` for why that half comes second).
+//! Reading is free; doing anything is behind a button that says what it will do. Each of these
+//! hands back every step it took, in order, so a half-finished install says which half.
 
 use tauri::State;
 
@@ -23,4 +23,51 @@ pub async fn extend_plan(
     server: extend::NewMcpServer,
 ) -> AppResult<Vec<extend::PlanStep>> {
     extend::plan_for_server(tool, &server)
+}
+
+/// Installs one coding tool, bringing Node.js with it on Windows if npm isn't there.
+#[tauri::command]
+pub async fn extend_install(tool: extend::CodingTool) -> AppResult<Vec<extend::InstallReport>> {
+    extend::install(tool).await
+}
+
+/// Tells one tool about one MCP server, through that tool's own command.
+#[tauri::command]
+pub async fn extend_mcp_add(
+    state: State<'_, AppState>,
+    tool: extend::CodingTool,
+    server: extend::NewMcpServer,
+) -> AppResult<extend::InstallReport> {
+    let configured = configured_path(&state, tool);
+    extend::mcp_add(tool, &server, &configured).await
+}
+
+/// Takes one MCP server back out of one tool.
+#[tauri::command]
+pub async fn extend_mcp_remove(
+    state: State<'_, AppState>,
+    tool: extend::CodingTool,
+    name: String,
+) -> AppResult<extend::InstallReport> {
+    let configured = configured_path(&state, tool);
+    extend::mcp_remove(tool, &name, &configured).await
+}
+
+/// Registers GitPilot itself with one tool, as the MCP server it offers.
+#[tauri::command]
+pub async fn extend_register_self(
+    state: State<'_, AppState>,
+    tool: extend::CodingTool,
+) -> AppResult<extend::InstallReport> {
+    let configured = configured_path(&state, tool);
+    extend::register_self(tool, &configured).await
+}
+
+/// The path the user set for that tool in Settings, if any: it wins over PATH, as everywhere else.
+fn configured_path(state: &State<'_, AppState>, tool: extend::CodingTool) -> String {
+    let s = state.settings();
+    match tool {
+        extend::CodingTool::ClaudeCode => s.claude_code.path.clone(),
+        extend::CodingTool::OpenCode => s.opencode.path.clone(),
+    }
 }

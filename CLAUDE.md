@@ -308,13 +308,35 @@ Key decisions:
   only one of those deserves a red box. `credit_scan` / `credit_strip` take agent credit lines back
   out of commit messages through `rebase_interactive`, so the backup ref and every safety check are
   the ones Edit commits already uses; `Signed-off-by` is never a credit.
-- `src-tauri/src/extend.rs` is the framework for 0.8.5's setup of the coding tools, and today it
-  **only reads**: which of Claude Code and OpenCode are installed and at what version, what npm
-  command would install either, where each keeps its MCP servers and which are registered there
-  (including GitPilot's own). Two rules shape it and should survive 0.8.5: a package manager with
-  a fixed argument vector, never a script piped into a shell; and each tool told about a server by
-  its own `mcp add` command, never by GitPilot rewriting that tool's configuration file. Every
-  step the install will take is a `PlanStep` the Settings page already shows.
+- `src-tauri/src/extend.rs` sets up the coding tools and their MCP servers, **and is switched
+  off**. `INSTALLING: bool = false` gates every function that changes the machine; each returns
+  `not_yet()` ("arrives in 0.8.5") while it is false, `status()` reports it as `installing`, and
+  the Settings page hides every button and shows the plan instead. Turning the feature on is
+  that one constant plus a changelog entry — there is no second implementation waiting
+  anywhere, which is the point of merging it switched off rather than leaving it on a branch.
+  **To finish 0.8.5:** set `INSTALLING = true`, then verify the four things no test can
+  (below), then write the release notes.
+  Four rules hold the module together and should survive:
+  1. A package manager with a fixed argument vector (`npm install -g <pkg>`, `winget install
+     --id OpenJS.NodeJS.LTS`), never a script downloaded and piped into a shell, and never a
+     shell at all — the documented one-liners for both tools do exactly that, and GitPilot does
+     not do it on somebody's behalf.
+  2. Each tool is told about a server by **its own command** (`claude mcp add-json … --scope
+     user`, `opencode mcp add … --global --`), never by GitPilot rewriting that tool's
+     configuration file. Those files hold the user's own work. Reading them to *list* what is
+     registered (`servers_in`) is safe and is all that is done directly with them.
+  3. npm and a freshly installed tool are looked for where an installer puts them (`npm_known`,
+     `tool_known`) as well as on PATH, because after installing Node this process's PATH is the
+     one it started with and will not have changed. After an install the tool is then *run*,
+     because a package manager saying it worked and a command that runs are different things.
+  4. Every action returns `InstallReport`s — what ran, whether it worked, the end of the output,
+     failures included — so a half-finished install says which half and can be finished by hand.
+  Node.js is installed with winget on **Windows only**: elsewhere GitPilot says what to install
+  rather than reaching for sudo. A desktop Git client does not install system packages.
+  **Unverified, and only a real machine can settle it** (Known issues #22): the winget package
+  id on a clean Windows, the npm package names (`@anthropic-ai/claude-code@latest`,
+  `@opencode/cli`), both `mcp add` command shapes against the installed tools rather than their
+  documentation, and one end-to-end install on a machine with neither tool and no Node.
 - The sidebar's sections come from `arrangeSections` (`components/layout/Sidebar.tsx`) over
   `settings.sidebar`: a section nobody arranged keeps its default place rather than being flung to
   the end, and the section currently open is never hidden out from under the user.

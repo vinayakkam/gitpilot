@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.8.3 — unreleased
+
+### Setting the coding tools up: everything but the doing
+- **The whole feature is here, switched off.** GitPilot can install Claude Code and OpenCode,
+  install Node.js first on Windows, and tell either tool about an MCP server — and in this
+  release none of it runs. One constant turns it on, and that is 0.8.5. It is merged rather
+  than left on a branch so there is one implementation, tested and read by everybody, instead
+  of a copy going stale somewhere.
+- **The page says so, and shows the work.** Settings → Command line and MCP reports which tools
+  are on this machine and at what version, where each keeps its MCP servers and which are
+  registered (GitPilot's own marked), and the exact command each step would run — including for
+  a server you describe yourself. The buttons appear in 0.8.5; the plan is here now.
+
+### Fixes
+- **Initials are read by letter, not by byte.** A name starting with an emoji or an astral
+  character showed half a character — a replacement square — in the round mark on each timeline
+  row.
+- **The page asks the build which platform it is on**, instead of reading the webview's user
+  agent, when it says how Node.js would be installed.
+- Seven more tests against real temporary repositories: one person who has committed under two
+  spellings (and under GitHub's noreply address with and without its number) counted once, files
+  and folders whose names have spaces or are written in another script, a file renamed twice and
+  followed all the way back, a file deleted and written again, and a commit whose whole message
+  is a credit line being flagged but never emptied.
+
 ## 0.8.2 — unreleased
 
 ### Graph is gone

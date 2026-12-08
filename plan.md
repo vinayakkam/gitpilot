@@ -71,52 +71,28 @@ Remote control grown up, and three new ways to look at a repository.
 - Settings → Appearance arranges the sidebar.
 - The framework for the command line and the MCP installer (below), read-only.
 
-## 0.8.5: the command line, MCP, safety, understanding, and big repositories
+## 0.8.5: setting the coding tools up, safety, understanding, and big repositories
 
-### The `gitpilot` command, and GitPilot as an MCP server
+### Installing the coding tools, and GitPilot as an MCP server — **done, waiting to ship**
 
-0.8.1 built the half that reads: `src-tauri/src/extend.rs` works out, on this machine, where
-each piece would go and which files installing it would touch, and Settings → Command line and
-MCP shows that as a plan. **Nothing is installed yet.** It is in that order on purpose: the risk
-in both features is not the writing but the guessing -- a launcher dropped in a directory that
-is not on `PATH` does nothing, and an MCP entry written into the wrong file, or over somebody
-else's, is worse than no entry at all -- so the detection is the part worth having, testing and
-showing first. Every step 0.8.5 performs is a `PlanStep` that is already on screen.
+0.8.1 built the half that reads and 0.8.2 pointed it at the right thing: not GitPilot's own
+`gitpilot` launcher, but the tools the user actually runs. The doing half is written and sits on
+a branch for this release rather than going out as a patch:
 
-What is left, with Windows and Linux both covered from the start (macOS is not a target):
+- **Install Claude Code and OpenCode from Settings.** `npm install -g` with a fixed argument
+  vector, for the user only, then the tool is run to prove it is really there.
+- **Node.js first on Windows**, with winget, when npm is missing. Afterwards npm and the newly
+  installed tool are looked for where an installer puts them, because this process's `PATH` is
+  from before the install. On Linux GitPilot says what to install rather than reaching for sudo.
+- **MCP servers added and removed through each tool's own `mcp add` / `mcp remove`**, never by
+  GitPilot rewriting a configuration file that belongs to somebody else's program. GitPilot
+  registers itself as the read-only server `gitpilot` with one button.
+- **Every step shown twice**: the command before it runs, and the command with its output after,
+  failures included, so a half-finished install says which half.
 
-- **Install and remove the launcher.** Windows: a `gitpilot.cmd` shim in
-  `%LOCALAPPDATA%\GitPilot\bin`, added to the user's `PATH` through `HKCU\Environment` with a
-  `WM_SETTINGCHANGE` broadcast, never the machine-wide one. Linux: an executable shell script in
-  `~/.local/bin`, with a line appended to the user's shell profile only when that directory is
-  not already on `PATH`, and only after saying so. Both report honestly when `PATH` will not pick
-  it up until the shell is restarted. Uninstall removes exactly what was installed, and nothing
-  that was already there under the same name.
-- **The command itself**, as `CLI_VERBS` already declares it: `open`, `status`, `diff`, `commit`,
-  `sync`, `who`. It talks to the running GitPilot where there is one and works standalone where
-  there is not; output is plain text, with `--json` for scripts and exit codes that mean
-  something. The same argument-vector discipline as the rest of the app: no shell, ever.
-- **Write the MCP registration.** Claude Code's `~/.claude.json` and OpenCode's
-  `~/.config/opencode/opencode.json` (under `%USERPROFILE%` on Windows), each parsed, the
-  `gitpilot` server added or updated, and **every other server in the file left byte-for-byte as
-  it was**; a backup copy first, and an atomic replace so a crash cannot truncate somebody's
-  configuration. Reading the file is also how "is it installed?" gets a real answer, which is why
-  0.8.1 does not guess at it.
-- **Serve MCP**, over stdio, with the read-only tools `MCP_TOOLS` already names:
-  `list_repositories`, `working_changes`, `file_diff`, `recent_commits`, `file_timeline`,
-  `file_credits`. Read-only on purpose. An assistant that can ask what changed is useful; one
-  that can commit on its own behalf is a separate decision with its own consent, and it will be
-  asked for separately rather than arriving inside this.
-- **Tests:** the launcher and the registration against a temporary HOME, including a config file
-  that already holds two other servers, one that is not valid JSON, and one that already holds a
-  `gitpilot` entry pointing somewhere else.
-
-### Graph, finishing it
-
-- A minimap, and a way to filter to one branch.
-- Live with the tree on a real repository of a few thousand commits before the WIP tag comes off:
-  limbs provably cannot cross now, but legibility is not proven -- labels can be pushed a long
-  way from the commit they belong to, and a very long-lived branch is drawn as long as it is.
+Still to do here: run it end to end on a machine with neither tool and no Node, check winget's
+package id on a clean Windows, and confirm both `mcp add` shapes against the installed tools
+rather than against their documentation.
 
 ### Safety and understanding
 
