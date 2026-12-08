@@ -31,6 +31,7 @@ export const settings: Settings = {
   funMode: false,
   tokenBurner: false,
   checkForUpdates: true,
+  prereleaseUpdates: false,
   skippedUpdate: "",
   lastRepoId: 1,
 };

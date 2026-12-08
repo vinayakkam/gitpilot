@@ -94,6 +94,21 @@ pub async fn update_versions(app: tauri::AppHandle) -> AppResult<Vec<crate::upda
     let running = app.package_info().version.to_string();
     crate::updates::past_releases(&running).await
 }
+/// The newest published version, or nothing when this is already it.
+///
+/// The updater plugin only ever sees the newest full release, which is what most people want.
+/// Somebody who has turned pre-releases on wants the other answer, and this is where it comes
+/// from: the same public list the Earlier versions pane reads, filtered by that switch.
+#[tauri::command]
+pub async fn update_newest(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> AppResult<Option<crate::updates::PastRelease>> {
+    let running = app.package_info().version.to_string();
+    let wants_pre = state.settings().prerelease_updates;
+    let all = crate::updates::past_releases(&running).await?;
+    Ok(crate::updates::newest_of(&all, &running, wants_pre))
+}
 
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

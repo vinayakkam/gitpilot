@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   status: vi.fn(),
   updateSupport: vi.fn(),
   updateVersions: vi.fn(),
+  updateNewest: vi.fn(),
 }));
 const openLink = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => ({ api, onProgress: () => Promise.resolve(() => {}) }));
@@ -28,6 +29,7 @@ const release = (over: Partial<PastRelease>): PastRelease => ({
   name: "GitPilot v0.7.3",
   publishedAt: "2026-11-18T17:33:41Z",
   prerelease: false,
+  newer: false,
   assetUrl: "https://example.test/GitPilot_0.7.3_x64-setup.exe",
   assetName: "GitPilot_0.7.3_x64-setup.exe",
   assetSize: 4_200_000,
@@ -63,16 +65,16 @@ const mount = () =>
     </AppStoreProvider>,
   );
 
-describe("Earlier versions", () => {
+describe("Other versions", () => {
   it("is out of the way until it is asked for", async () => {
     mount();
-    expect(await screen.findByRole("button", { name: /Earlier versions/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Other versions/ })).toBeInTheDocument();
     expect(api.updateVersions).not.toHaveBeenCalled();
   });
 
   it("offers the file for the way this copy was installed, and nothing to re-install what is running", async () => {
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: /Earlier versions/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Other versions/ }));
 
     await waitFor(() => expect(api.updateVersions).toHaveBeenCalled());
     expect(await screen.findByText("GitPilot v0.7.3")).toBeInTheDocument();
@@ -85,10 +87,10 @@ describe("Earlier versions", () => {
 
   it("hands the download to the browser rather than installing it", async () => {
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: /Earlier versions/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Other versions/ }));
     await screen.findByText("GitPilot v0.7.3");
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Download" })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: /Go back to this|Upgrade/ })[0]!);
 
     expect(openLink).toHaveBeenCalledWith("https://example.test/GitPilot_0.7.3_x64-setup.exe");
   });
@@ -101,5 +103,40 @@ describe("Earlier versions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Offer it again" }));
 
     await waitFor(() => expect(api.settingsSave).toHaveBeenCalledWith(expect.objectContaining({ skippedUpdate: "" })));
+  });
+});
+
+describe("Pre-releases", () => {
+  test("are off until the user turns them on, and saving says so", async () => {
+    render(
+      <AppStoreProvider>
+        <UpdateProvider>
+          <UpdateSettings />
+        </UpdateProvider>
+      </AppStoreProvider>,
+    );
+    const toggle = await screen.findByRole("switch", { name: /Offer pre-releases/ });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(api.settingsSave).toHaveBeenCalled());
+    const saved = api.settingsSave.mock.calls.at(-1)![0] as { prereleaseUpdates: boolean };
+    expect(saved.prereleaseUpdates).toBe(true);
+  });
+
+  test("a version newer than this one is offered as an upgrade, not as a step back", async () => {
+    api.updateVersions.mockResolvedValue([
+      release({ version: "0.9.0-beta.1", tag: "v0.9.0-beta.1", name: "GitPilot v0.9.0-beta.1", prerelease: true, newer: true }),
+      release({ current: true }),
+    ]);
+    render(
+      <AppStoreProvider>
+        <UpdateProvider>
+          <UpdateSettings />
+        </UpdateProvider>
+      </AppStoreProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Other versions/ }));
+    expect(await screen.findByRole("button", { name: "Upgrade" })).toBeInTheDocument();
+    expect(screen.getAllByText(/pre-release/).length).toBeGreaterThan(0);
   });
 });

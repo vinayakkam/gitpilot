@@ -43,7 +43,10 @@ import type { BlameResult } from "@/bindings/BlameResult";
 import type { FileTimeline } from "@/bindings/FileTimeline";
 import type { FileAttribution } from "@/bindings/FileAttribution";
 import type { CreditSweep } from "@/bindings/CreditSweep";
+import type { CodingTool } from "@/bindings/CodingTool";
 import type { ExtendStatus } from "@/bindings/ExtendStatus";
+import type { NewMcpServer } from "@/bindings/NewMcpServer";
+import type { PlanStep } from "@/bindings/PlanStep";
 import type { TreeEntry } from "@/bindings/TreeEntry";
 import type { CommitFile } from "@/bindings/CommitFile";
 import type { Tag } from "@/bindings/Tag";
@@ -98,6 +101,8 @@ export const api = {
   secretClear: (provider: AiProviderKind) => invoke<KeyStatus>("secret_clear", { provider }),
   updateSupport: () => invoke<UpdateSupport>("update_support"),
   updateVersions: () => invoke<PastRelease[]>("update_versions"),
+  /** The newest published version, counting pre-releases only if that setting is on. */
+  updateNewest: () => invoke<PastRelease | null>("update_newest"),
   updateInstallPacman: (onProgress: (p: UpdateProgress) => void) => {
     const ch = new Channel<UpdateProgress>();
     ch.onmessage = onProgress;
@@ -146,6 +151,8 @@ export const api = {
   /** Commits on this branch whose message credits an agent, and what each would become. */
   /** Where the gitpilot command and the MCP registrations stand, and what installing them would touch. */
   extendStatus: () => invoke<ExtendStatus>("extend_status"),
+  /** What setting one MCP server up would do, step by step. Shows; doesn't do (0.8.5 does). */
+  extendPlan: (tool: CodingTool, server: NewMcpServer) => invoke<PlanStep[]>("extend_plan", { tool, server }),
   creditScan: (id: number, base: string | null) => invoke<CreditSweep>("credit_scan", { id, base }),
   /** Rewrites those commits' messages without the credit lines. Returns the backup made first. */
   creditStrip: (id: number, base: string | null, hashes: string[], confirmedPushed: boolean) =>

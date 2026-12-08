@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
+import type { PastRelease } from "@/bindings/PastRelease";
 import type { AppError } from "@/bindings/AppError";
 import type { UpdateSupport } from "@/bindings/UpdateSupport";
 import { api } from "@/lib/api";
@@ -12,6 +13,8 @@ export type UpdatePhase =
   | { kind: "idle" }
   | { kind: "checking" }
   | { kind: "upToDate"; at: number }
+  /** A pre-release the user has asked to hear about: offered as a download, never installed. */
+  | { kind: "preview"; release: PastRelease }
   | { kind: "available"; update: Update }
   | { kind: "downloading"; update: Update; done: number; total: number | null }
   | { kind: "installing"; update: Update }
@@ -85,8 +88,17 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
           else if (silent) notify({ tone: "info", title: `GitPilot ${update.version} is available`, body: "Open the update notice in the sidebar to see what's new." });
           else setDialogOpen(true);
         } else {
-          setPhase({ kind: "upToDate", at: Date.now() });
-          if (!silent) notify({ tone: "success", title: "GitPilot is up to date" });
+          // The updater plugin only ever sees the newest full release. Somebody who has turned
+          // pre-releases on is asking a different question, so it is asked separately -- and
+          // answered with a file to run, never an install nobody agreed to.
+          const early = settings?.prereleaseUpdates ? await api.updateNewest().catch(() => null) : null;
+          if (early && early.version !== settings?.skippedUpdate) {
+            setPhase({ kind: "preview", release: early });
+            if (silent) notify({ tone: "info", title: `GitPilot ${early.version} is available to try`, body: "A pre-release. Open Settings → Updates to download it." });
+          } else {
+            setPhase({ kind: "upToDate", at: Date.now() });
+            if (!silent) notify({ tone: "success", title: "GitPilot is up to date" });
+          }
         }
       } catch (e) {
         const error = friendly(e, "Checking for updates failed.");
@@ -96,12 +108,14 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         busy.current = false;
       }
     },
-    [notify, support, settings?.skippedUpdate],
+    [notify, support, settings?.skippedUpdate, settings?.prereleaseUpdates],
   );
 
   const skip = useCallback(async () => {
-    if (phase.kind !== "available" && phase.kind !== "error") return;
-    const version = phase.update?.version;
+    if (phase.kind !== "available" && phase.kind !== "error" && phase.kind !== "preview") return;
+    // A pre-release can be turned down as well: it is offered in the sidebar like any other
+    // version, so it has to be dismissible like any other version.
+    const version = phase.kind === "preview" ? phase.release.version : phase.update?.version;
     if (!version) return;
     await saveSettings({ skippedUpdate: version });
     setDialogOpen(false);

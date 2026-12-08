@@ -20,4 +20,8 @@ pageUrl: string,
 /**
  * This is the version running now.
  */
-current: boolean, };
+current: boolean, 
+/**
+ * It is newer than the running version: going to it is an upgrade, not a step back.
+ */
+newer: boolean, };

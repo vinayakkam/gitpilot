@@ -148,7 +148,7 @@ src/                     React app
   components/ui/         design-system primitives (Button, Dialog, Menu, Tooltip, …)
   components/layout/     Sidebar, RepoToolbar, Toaster
   features/<area>/       onboarding, repositories, overview, changes, diff, compare,
-                         history, graph, explorer, branches, remotes, sync, assistant,
+                         history, explorer, branches, remotes, sync, assistant,
                          settings, remote, computers, fun, updates, palette
   styles/                tokens.css (design tokens, light/dark), base.css
 src-tauri/
@@ -216,7 +216,7 @@ and on Windows by the user (up to 0.4.0); AI: Claude Code provider verified live
 editors/merge tool, tips, large-repo speed, accessibility) are unit/integration-tested; see
 DEVELOPMENT.md for what still needs a real run. 0.7.x (remote control from a phone) was paired and
 used from a real phone; 0.8.0 (asking before risky commands, control between computers, Files, the
-per-file timeline, Graph, Antigravity) is unit/integration/component-tested but has not been run in
+per-file timeline, Antigravity) is unit/integration/component-tested but has not been run in
 the real app or against real hardware — see Known issues #17.
 
 Environment notes: `cargo test`/`cargo clippy` rebuild `target/debug/gitpilot` in dev-server mode (it
@@ -228,6 +228,11 @@ Key decisions:
   backend regenerates itself, byte-exact (frontend sends the hunk header + selected line indices).
 - Network git (clone/fetch/push) runs in its own process group so cancellation stops helpers too.
 - `GIT_EDITOR=:` for every git call: GitPilot never opens an editor.
+- Pre-releases (0.8.2): `settings.prereleaseUpdates`. The updater plugin only ever sees the newest
+  full release, so when the switch is on the frontend also asks `update_newest`, which filters the
+  public release list with `updates::newest_of`. A pre-release is offered as a download, never
+  installed in place. `updates::newer_than` compares versions by number, and treats `0.9.0-beta.1`
+  as older than `0.9.0`.
 - Updates: `tauri-plugin-updater`, endpoint `releases/latest/download/latest.json`, minisign public key in
   `tauri.conf.json`. `createUpdaterArtifacts` is false in the config and switched on by CI only when
   `TAURI_SIGNING_PRIVATE_KEY` exists. `scripts/make-latest-json.mjs` builds the manifest. The Arch package
@@ -290,17 +295,10 @@ Key decisions:
   only when `settings.desktopNotifications`; capability grants is-permission-granted, request-permission, notify.
 - Fun mode: `useFunGate().gate(kind, run)` wraps an action; scenes in `features/fun/FunGate.tsx` use tokens only
   and always offer a skip button.
-- `src/lib/tree.ts` (0.8.1) is the Graph layout, and the one rule that matters is that the child
-  carrying the most work keeps the **middle** of its parent's wedge: share the wedge out in order
-  instead and the trunk drifts a fraction at every branch, which is what made the 0.8.0 tree lie
-  down across the page. Wedges nest, so limbs cannot cross; a branch's swing is capped in pixels
-  (`ARC_LIMIT`) rather than degrees, because the same angle is a few pixels near the root and half
-  the page near the crown; a limb eases towards its wedge (`EASE`) instead of jumping, or it leaves
-  sideways and runs parallel; and a quiet commit is a short step while a branch, merge or name gets
-  a full one (`stepLength`), or a mostly-linear history draws as a flagpole. `lib/graph.ts` stays
-  History's lane layout, deliberately separate. Second parents are drawn afterwards as joins, and
-  each commit is placed once, because git can hand back a duplicate and a walk that trusted its
-  input would hang.
+- There is no Graph view. 0.8.0 drew the repository as a tree and 0.8.1 rebuilt that drawing; neither
+  earned its place, and in 0.8.2 the view, its layout (`src/lib/tree.ts`) and its tokens were deleted.
+  `src/lib/graph.ts` stays: it is the lane layout History draws down its side. If a picture of the
+  repository is ever wanted again, it starts from History's lanes, not from a tree.
 - Remote control has one switch per command per device (`RemoteAllow`, `Need::ALL`). `Need::asks()` is
   only the three that cannot be undone; the other four refuse on the spot when off, because the user
   already answered by turning them off.
@@ -310,9 +308,13 @@ Key decisions:
   only one of those deserves a red box. `credit_scan` / `credit_strip` take agent credit lines back
   out of commit messages through `rebase_interactive`, so the backup ref and every safety check are
   the ones Edit commits already uses; `Signed-off-by` is never a credit.
-- `src-tauri/src/extend.rs` is the 0.8.5 command-line and MCP installer, and today it **only reads**:
-  where the launcher would go, whether that directory is on PATH, where each host keeps its MCP
-  servers. Every step the install will take is a `PlanStep` the Settings page already shows.
+- `src-tauri/src/extend.rs` is the framework for 0.8.5's setup of the coding tools, and today it
+  **only reads**: which of Claude Code and OpenCode are installed and at what version, what npm
+  command would install either, where each keeps its MCP servers and which are registered there
+  (including GitPilot's own). Two rules shape it and should survive 0.8.5: a package manager with
+  a fixed argument vector, never a script piped into a shell; and each tool told about a server by
+  its own `mcp add` command, never by GitPilot rewriting that tool's configuration file. Every
+  step the install will take is a `PlanStep` the Settings page already shows.
 - The sidebar's sections come from `arrangeSections` (`components/layout/Sidebar.tsx`) over
   `settings.sidebar`: a section nobody arranged keeps its default place rather than being flung to
   the end, and the section currently open is never hidden out from under the user.
@@ -332,8 +334,6 @@ Key decisions:
   for — the frontend takes it from the status it already holds.
 - `git/timeline.rs` has no page offset: git's `--follow` silently ignores `--skip`, so "show older" asks for a
   longer list. Each row carries the path the file had at that commit, which is the path the per-commit diff needs.
-- `GraphView` renders only the rows inside the scroll window plus a margin, and reuses `lib/graph.ts` so it and
-  the History graph can never disagree about the repository's shape.
 - Test collection is limited to `src/**` and `remote/src/**` in `vite.config.ts`: a git worktree under `.claude/`
   is a second copy of every test file.
 

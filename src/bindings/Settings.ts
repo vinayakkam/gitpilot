@@ -92,6 +92,11 @@ dismissedTips: Array<string>,
  */
 checkForUpdates: boolean, 
 /**
+ * Count pre-releases as versions worth offering. Off by default: a pre-release is for
+ * somebody who has said they want to be early, not for everybody who leaves updates on.
+ */
+prereleaseUpdates: boolean, 
+/**
  * A version the user said no to. GitPilot stops offering that one, and only that one: the
  * next release asks again, so saying "not this one" never means "never again".
  */

@@ -1,31 +1,20 @@
-import { CircleCheck, CircleDashed, CircleHelp, Hammer, Puzzle, Terminal, TriangleAlert } from "lucide-react";
-import type { InstallState } from "@/bindings/InstallState";
+import { useState } from "react";
+import { CircleCheck, CircleDashed, Plug, Terminal } from "lucide-react";
+import type { CodingTool } from "@/bindings/CodingTool";
 import type { PlanStep } from "@/bindings/PlanStep";
+import type { ToolStatus } from "@/bindings/ToolStatus";
+import { Button } from "@/components/ui/Button";
+import { Field, Input } from "@/components/ui/Field";
 import { Badge, ErrorNotice } from "@/components/ui/Misc";
 import { Spinner } from "@/components/ui/Spinner";
 import { api } from "@/lib/api";
+import { toAppError } from "@/lib/errors";
+import { openLink } from "@/lib/links";
 import { useAsync } from "@/lib/useAsync";
+import type { AppError } from "@/bindings/AppError";
 import { Group, PaneHeader } from "./parts";
 
-const STATE: Record<InstallState, { label: string; icon: typeof CircleCheck; tone: string }> = {
-  installed: { label: "Installed", icon: CircleCheck, tone: "text-success" },
-  foreign: { label: "Something else has that name", icon: TriangleAlert, tone: "text-warning" },
-  ready: { label: "Not installed yet", icon: CircleDashed, tone: "text-muted" },
-  unknown: { label: "Can't tell on this machine", icon: CircleHelp, tone: "text-muted" },
-};
-
-function StateMark({ state }: { state: InstallState }) {
-  const s = STATE[state];
-  const Icon = s.icon;
-  return (
-    <span className={`flex shrink-0 items-center gap-1.5 text-sm ${s.tone}`}>
-      <Icon size={14} aria-hidden />
-      {s.label}
-    </span>
-  );
-}
-
-/** The steps an install would take, each with the file it touches. */
+/** The steps something would take, each with the command it runs or the file it touches. */
 function Plan({ steps, label }: { steps: PlanStep[]; label: string }) {
   if (steps.length === 0) return null;
   return (
@@ -39,7 +28,7 @@ function Plan({ steps, label }: { steps: PlanStep[]; label: string }) {
               <code className="min-w-0 truncate font-mono text-xs text-faint" title={s.where}>
                 {s.where}
               </code>
-              {s.editsExisting && <Badge tone="warning">edits a file that exists</Badge>}
+              {s.editsExisting && <Badge tone="warning">changes something that exists</Badge>}
             </span>
           </li>
         ))}
@@ -48,98 +37,197 @@ function Plan({ steps, label }: { steps: PlanStep[]; label: string }) {
   );
 }
 
-/**
- * Command line and MCP: what is coming, and what it would do to this machine.
- *
- * It is shown before it works on purpose. Both halves of it write somewhere outside GitPilot's
- * own folders -- a launcher on PATH, an entry in somebody's Claude Code or OpenCode
- * configuration -- and the right time to see exactly which files that means is before anything
- * is installed, not after. Everything on this page has been worked out by reading this machine.
- */
-export function ExtendPane() {
-  const s = useAsync(() => api.extendStatus(), []);
-
-  if (s.error) return <ErrorNotice className="m-3" error={s.error} />;
-  if (!s.data)
-    return (
-      <div className="flex justify-center p-6">
-        <Spinner label="Looking at this machine" />
+/** One coding tool: whether it is here, what it knows about, and what would be done to it. */
+function Tool({ tool, serverName }: { tool: ToolStatus; serverName: string }) {
+  return (
+    <div className="flex flex-col gap-2.5 rounded border border-border p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Terminal size={15} aria-hidden className="text-muted" />
+        <span className="text-base font-medium">{tool.label}</span>
+        {tool.installed ? (
+          <span className="flex items-center gap-1.5 text-sm text-success">
+            <CircleCheck size={14} aria-hidden />
+            Installed{tool.version ? ` · ${tool.version}` : ""}
+          </span>
+        ) : (
+          <span className="flex items-center gap-1.5 text-sm text-muted">
+            <CircleDashed size={14} aria-hidden />
+            Not installed yet
+          </span>
+        )}
+        <span className="flex-1" />
+        <Button size="sm" variant="ghost" onClick={() => void openLink(tool.docs)}>
+          Its own instructions
+        </Button>
       </div>
-    );
-  const d = s.data;
+
+      {tool.path && (
+        <code className="truncate font-mono text-xs text-faint" title={tool.path}>
+          {tool.path}
+        </code>
+      )}
+
+      <div>
+        <p className="text-sm font-medium text-muted">MCP servers it already knows about</p>
+        {tool.servers.length === 0 ? (
+          <p className="mt-1 text-base text-muted">
+            {tool.installed ? "None yet." : `Nothing to read until ${tool.label} is installed.`}
+          </p>
+        ) : (
+          <ul className="mt-1 flex flex-col gap-1">
+            {tool.servers.map((s) => (
+              <li key={s.name} className="flex flex-wrap items-center gap-2">
+                <Plug size={13} aria-hidden className="text-muted" />
+                <span className="text-base">{s.name}</span>
+                {s.isGitpilot && <Badge tone="accent">GitPilot</Badge>}
+                <code className="min-w-0 truncate font-mono text-xs text-faint" title={s.command}>
+                  {s.command || s.kind}
+                </code>
+              </li>
+            ))}
+          </ul>
+        )}
+        {tool.config && (
+          <p className="mt-1 text-sm text-faint">
+            Read from <code className="font-mono text-xs">{tool.config}</code>
+            {tool.configExists ? "" : " (not there yet)"}
+          </p>
+        )}
+      </div>
+
+      {tool.hasGitpilot && (
+        <p className="text-base text-success">
+          {tool.label} already has GitPilot as the server “{serverName}”.
+        </p>
+      )}
+
+      <Plan steps={tool.plan} label="What GitPilot would do" />
+    </div>
+  );
+}
+
+/**
+ * A server the user wants, and what setting it up would take.
+ *
+ * It only ever shows the plan: the point of the form before 0.8.5 is that the command going to
+ * be run is checked and on the screen, rather than discovered afterwards.
+ */
+function AskForServer({ tools }: { tools: ToolStatus[] }) {
+  const [tool, setTool] = useState<CodingTool>("claudeCode");
+  const [name, setName] = useState("");
+  const [command, setCommand] = useState("");
+  const [steps, setSteps] = useState<PlanStep[] | null>(null);
+  const [error, setError] = useState<AppError | null>(null);
+
+  const show = () => {
+    const parts = command.trim().split(/\s+/).filter(Boolean);
+    setSteps(null);
+    setError(null);
+    api
+      .extendPlan(tool, { name: name.trim(), command: parts[0] ?? "", args: parts.slice(1) })
+      .then(setSteps)
+      .catch((e) => setError(toAppError(e)));
+  };
 
   return (
-    <>
+    <div className="flex flex-col gap-2.5">
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="Which tool" className="w-44">
+          {(a) => (
+            <select
+              {...a}
+              className="h-8 w-full rounded border border-border bg-surface px-2 text-base"
+              value={tool}
+              onChange={(e) => setTool(e.target.value as CodingTool)}
+            >
+              {tools.map((t) => (
+                <option key={t.tool} value={t.tool}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Field label="Name" className="w-44">
+          {(a) => <Input {...a} value={name} onChange={(e) => setName(e.target.value)} placeholder="filesystem" />}
+        </Field>
+        <Field label="Command that starts it" className="min-w-[18rem] flex-1">
+          {(a) => (
+            <Input
+              {...a}
+              value={command}
+              onChange={(e) => setCommand(e.target.value)}
+              placeholder="npx -y @modelcontextprotocol/server-filesystem ."
+            />
+          )}
+        </Field>
+        <Button size="sm" onClick={show} disabled={!name.trim() || !command.trim()}>
+          Show what it would do
+        </Button>
+      </div>
+      {error && <ErrorNotice error={error} compact />}
+      {steps && <Plan steps={steps} label="What GitPilot would run" />}
+    </div>
+  );
+}
+
+/**
+ * Settings → Command line and MCP.
+ *
+ * Everything on this page reads. It is the framework for 0.8.5: the detection is the risky,
+ * machine-specific half and it is worth having, testing and showing first, so that when the
+ * doing arrives every step it takes has already been on the screen.
+ */
+export function ExtendPane() {
+  const status = useAsync(() => api.extendStatus(), []);
+
+  if (status.error) return <ErrorNotice error={status.error} />;
+  if (!status.data) return <Spinner label="Looking at this machine" />;
+  const s = status.data;
+
+  return (
+    <div className="flex flex-col gap-5">
       <PaneHeader
         title="Command line and MCP"
-        description="A gitpilot command for the terminal, and GitPilot as an MCP server your coding agent can ask about a repository."
+        description="The coding tools on this machine, the MCP servers they talk to, and GitPilot as one of them."
       />
 
-      <div className="flex items-start gap-2 rounded border border-border bg-warning-bg px-3 py-2 text-sm text-warning">
-        <Hammer size={15} className="mt-0.5 shrink-0" aria-hidden />
-        <span>
-          <strong>Arriving in {d.arrivesIn}.</strong> Nothing here is installed yet, and this page changes nothing.
-          What it shows is real, though: GitPilot has looked at this machine to work out where each piece would go
-          and which files it would touch, so you can see that before it does anything.
-        </span>
+      <div className="rounded border border-warning-border bg-warning-soft p-3">
+        <p className="text-base">
+          <strong>Arriving in {s.arrivesIn}.</strong> Nothing here is installed or written yet, and this page changes
+          nothing. What it shows is real: GitPilot has looked at this machine to work out what each step would do, so
+          you can see it before it does anything.
+        </p>
       </div>
 
-      <Group
-        title="The gitpilot command"
-        description="One small launcher on your PATH, so you can drive GitPilot from the terminal you are already in."
-      >
+      {!s.npm && (
+        <p className="text-base text-warning">
+          npm isn’t on this machine, and that is how GitPilot would install either tool. Install Node.js, or follow
+          each tool’s own instructions.
+        </p>
+      )}
+
+      <Group title="The coding tools">
         <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-2">
-            <Terminal size={15} className="shrink-0 text-muted" aria-hidden />
-            <code className="font-mono text-base">gitpilot</code>
-            <span className="flex-1" />
-            <StateMark state={d.cli.state} />
-          </div>
-          {d.cli.foundAt && (
-            <p className="text-sm text-muted">
-              Something already answers to that name at <code className="font-mono text-xs">{d.cli.foundAt}</code>.
-              GitPilot won't replace it without asking.
-            </p>
-          )}
-          {d.cli.target && !d.cli.targetOnPath && (
-            <p className="text-sm text-warning">
-              <code className="font-mono text-xs">{d.cli.target}</code> isn't on your PATH yet, so installing the
-              launcher there would need PATH changed too. That is a step you will be shown and asked about.
-            </p>
-          )}
-          <Plan steps={d.cli.verbs} label="What it will do" />
-          <Plan steps={d.cli.plan} label="What installing it will touch" />
+          {s.tools.map((t) => (
+            <Tool key={t.tool} tool={t} serverName={s.serverName} />
+          ))}
         </div>
       </Group>
 
       <Group
-        title="GitPilot as an MCP server"
-        description="Registers GitPilot with your coding assistant, so it can ask what changed, what a commit did, or who is credited with a file — through GitPilot's own code rather than by parsing git output."
+        title="A server you want"
+        description="Say what starts it and GitPilot shows the command it would run, through the tool’s own MCP command rather than by editing its configuration."
       >
-        <div className="flex flex-col gap-4">
-          {d.mcp.map((m) => (
-            <div key={m.label} className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <Puzzle size={15} className="shrink-0 text-muted" aria-hidden />
-                <span className="text-base font-medium">{m.label}</span>
-                {m.hostInstalled ? (
-                  <Badge tone="accent">found on this machine</Badge>
-                ) : (
-                  <Badge>not installed here</Badge>
-                )}
-                <span className="flex-1" />
-                <StateMark state={m.state} />
-              </div>
-              <Plan steps={m.plan} label="What installing it will touch" />
-            </div>
-          ))}
-          <Plan steps={d.mcpTools} label="The tools it will offer, all of them read-only" />
-          <p className="text-sm text-faint">
-            Read-only on purpose. An assistant that can ask what changed is useful; one that can commit on its own
-            behalf is a different decision, and it will be asked separately rather than arriving with this.
-          </p>
-        </div>
+        <AskForServer tools={s.tools} />
       </Group>
-    </>
+
+      <Group
+        title={`GitPilot as an MCP server (“${s.serverName}”)`}
+        description="So a coding agent can ask GitPilot about a repository instead of shelling out to git and parsing the output. Every tool it would offer only reads."
+      >
+        <Plan steps={s.mcpTools} label="What an agent could ask for" />
+      </Group>
+    </div>
   );
 }

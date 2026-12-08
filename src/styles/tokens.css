@@ -48,22 +48,15 @@
   --file-archive: #8a6a2f;
   --file-config: #0f7490;
   --file-folder: #a07a1e;
-  /* The repository tree (features/graph). Bark for the trunk, and a small set of greens for the
-     limbs so one branch stays one colour the whole way out. Meaning is never carried by the
-     colour alone: the shape, the labels and the detail card all say it too. */
-  --tree-bark: #6b4f36;
-  --tree-bark-soft: #8a6a4c;
-  --tree-limb-1: #2f7d4f;
-  --tree-limb-2: #3f8f66;
-  --tree-limb-3: #5a9240;
-  --tree-limb-4: #1f7a6b;
-  --tree-limb-5: #7a8f33;
-  --tree-limb-6: #2b6f82;
-  --tree-leaf: #3f9f5c;
-  --tree-leaf-young: #76bf5c;
-  --tree-blossom: #d98bb0;
-  --tree-sky: #f3f6fb;
-  --tree-ground: #e4dccf;
+  /* Branch lanes in the History graph. Their own colours: red means a conflict everywhere
+     else in GitPilot, and a branch is not a problem. */
+  --lane-1: #3b6fd4;
+  --lane-2: #138a7a;
+  --lane-3: #7a4fc4;
+  --lane-4: #3f8f3f;
+  --lane-5: #b6762a;
+  --lane-6: #c4487f;
+  --lane-7: #5a7184;
   /* Fun mode illustrations (features/fun). */
   --fun-sky: #e8eefb;
   --fun-sun: #f6c453;
@@ -126,19 +119,15 @@
   --file-archive: #d6b063;
   --file-config: #5bbcd4;
   --file-folder: #e0bb63;
-  --tree-bark: #9c7a5a;
-  --tree-bark-soft: #b8977a;
-  --tree-limb-1: #63c48b;
-  --tree-limb-2: #6fd0a7;
-  --tree-limb-3: #9ccd6a;
-  --tree-limb-4: #58c4b2;
-  --tree-limb-5: #c0cf6a;
-  --tree-limb-6: #6bb6cf;
-  --tree-leaf: #6fcb8d;
-  --tree-leaf-young: #a9dd84;
-  --tree-blossom: #eba6c4;
-  --tree-sky: #10141f;
-  --tree-ground: #23201b;
+  /* After dark the canopy is lit rather than painted: teal where it is in leaf, paler where
+     the growth is new, and a few magenta blossoms so a crown is never one flat colour. */
+  --lane-1: #6fa8ff;
+  --lane-2: #49c8b4;
+  --lane-3: #b18cf0;
+  --lane-4: #74c96f;
+  --lane-5: #e0a24a;
+  --lane-6: #ef7fae;
+  --lane-7: #93a7b8;
   --fun-sky: #141a2a;
   --fun-sun: #e8d9a8;
   --fun-cloud: #252c3d;
