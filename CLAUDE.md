@@ -308,7 +308,7 @@ Key decisions:
   only one of those deserves a red box. `credit_scan` / `credit_strip` take agent credit lines back
   out of commit messages through `rebase_interactive`, so the backup ref and every safety check are
   the ones Edit commits already uses; `Signed-off-by` is never a credit.
-- `src-tauri/src/extend.rs` installs the coding tools and their MCP servers (0.8.3; it only read
+- `src-tauri/src/extend.rs` installs the coding tools and their MCP servers (0.8.5; it only read
   until then). Four rules hold it together: a package manager with a fixed argument vector, never
   a script piped into a shell; each tool told about a server by its own `mcp add`, never by
   GitPilot rewriting that tool's configuration file; npm and a freshly installed tool looked for

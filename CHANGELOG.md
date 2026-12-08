@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.3 — unreleased
+## 0.8.5 — unreleased
 
 ### It installs them now
 - **Claude Code and OpenCode install from inside GitPilot.** Settings → Command line and MCP has
