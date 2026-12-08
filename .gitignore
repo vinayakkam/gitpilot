@@ -10,3 +10,7 @@ src-tauri/gen/schemas
 
 # Build output of the phone app (published to the website repository instead)
 dist-remote
+
+# ts-rs writes here when cargo runs from the repo root instead of src-tauri; the real
+# bindings are src/bindings (TS_RS_EXPORT_DIR in src-tauri/.cargo/config.toml).
+src-tauri/bindings/
