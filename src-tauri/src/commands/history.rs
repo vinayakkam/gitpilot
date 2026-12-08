@@ -284,6 +284,34 @@ pub async fn file_timeline(
     r.file_timeline(&path, limit).await
 }
 
+/// Commits on this branch whose message credits an agent, and what each would become.
+#[tauri::command]
+pub async fn credit_scan(
+    state: State<'_, AppState>,
+    id: i64,
+    base: Option<String>,
+) -> AppResult<crate::git::attribution::CreditSweep> {
+    repo!(state, id, git, root, r);
+    r.credit_scan(base.as_deref()).await
+}
+
+/// Takes the agent credit lines out of the chosen commits' messages. History rewriting: a
+/// backup ref is made first, and already-pushed commits need `confirmed_pushed`.
+#[tauri::command]
+pub async fn credit_strip(
+    state: State<'_, AppState>,
+    id: i64,
+    base: Option<String>,
+    hashes: Vec<String>,
+    confirmed_pushed: bool,
+) -> AppResult<crate::git::rewrite::Backup> {
+    let lock = state.repo_lock(id);
+    let _g = lock.lock().await;
+    repo!(state, id, git, root, r);
+    r.credit_strip(base.as_deref(), &hashes, confirmed_pushed)
+        .await
+}
+
 /// Who the commits behind a file's lines say wrote them: a person, or an agent.
 #[tauri::command]
 pub async fn file_attribution(

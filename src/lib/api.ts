@@ -42,6 +42,8 @@ import type { ResetMode } from "@/bindings/ResetMode";
 import type { BlameResult } from "@/bindings/BlameResult";
 import type { FileTimeline } from "@/bindings/FileTimeline";
 import type { FileAttribution } from "@/bindings/FileAttribution";
+import type { CreditSweep } from "@/bindings/CreditSweep";
+import type { ExtendStatus } from "@/bindings/ExtendStatus";
 import type { TreeEntry } from "@/bindings/TreeEntry";
 import type { CommitFile } from "@/bindings/CommitFile";
 import type { Tag } from "@/bindings/Tag";
@@ -141,6 +143,13 @@ export const api = {
   fileTimeline: (id: number, path: string, limit: number) => invoke<FileTimeline>("file_timeline", { id, path, limit }),
   fileAttribution: (id: number, path: string) => invoke<FileAttribution>("file_attribution", { id, path }),
   treeList: (id: number, path: string | null) => invoke<TreeEntry[]>("tree_list", { id, path }),
+  /** Commits on this branch whose message credits an agent, and what each would become. */
+  /** Where the gitpilot command and the MCP registrations stand, and what installing them would touch. */
+  extendStatus: () => invoke<ExtendStatus>("extend_status"),
+  creditScan: (id: number, base: string | null) => invoke<CreditSweep>("credit_scan", { id, base }),
+  /** Rewrites those commits' messages without the credit lines. Returns the backup made first. */
+  creditStrip: (id: number, base: string | null, hashes: string[], confirmedPushed: boolean) =>
+    invoke<Backup>("credit_strip", { id, base, hashes, confirmedPushed }),
   compareFiles: (id: number, base: string, head: string, threeDot: boolean) => invoke<CommitFile[]>("compare_files", { id, base, head, threeDot }),
   compareFileDiff: (id: number, base: string, head: string, threeDot: boolean, path: string, origPath: string | null) =>
     invoke<FileDiff>("compare_file_diff", { id, base, head, threeDot, path, origPath }),

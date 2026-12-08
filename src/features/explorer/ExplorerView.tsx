@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  ChevronRight,
   Copy,
   ExternalLink,
   FileSearch,
+  FolderTree,
   History,
+  ListCollapse,
   RefreshCw,
 } from "lucide-react";
 import type { TreeEntry } from "@/bindings/TreeEntry";
@@ -23,6 +26,7 @@ import { useExternalTools } from "@/features/tools/useExternalTools";
 import { api } from "@/lib/api";
 import type { AppError } from "@/bindings/AppError";
 import { toAppError } from "@/lib/errors";
+import { splitPath } from "@/lib/format";
 import { useStore } from "@/store/AppStore";
 import { AttributionPanel } from "./AttributionPanel";
 import { FileHistoryPanel } from "./FileHistoryPanel";
@@ -60,7 +64,7 @@ export function ExplorerView() {
   const [selected, setSelected] = useState<TreeEntry | null>(null);
   const [filter, setFilter] = useState("");
   const [tab, setTab] = useState<"history" | "who">("history");
-  const [width, setWidth] = usePanelWidth("explorer", 340, 220, 620);
+  const [width, setWidth] = usePanelWidth("explorer", 380, 240, 680);
   const menu = useMenu();
   const [menuFor, setMenuFor] = useState<TreeEntry | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -112,18 +116,33 @@ export function ExplorerView() {
   );
 
   // The visible rows, flattened depth-first, so one list handles keyboard navigation.
+  //
+  // While filtering, a folder is kept only if something inside it matches: a filter that left
+  // every folder standing was a list of folders with the files hidden, which answered nothing.
+  const needle = filter.trim().toLowerCase();
   const rows = useMemo(() => {
     const out: Row[] = [];
-    const walk = (key: string, depth: number) => {
+    const matches = (e: TreeEntry) => !needle || e.name.toLowerCase().includes(needle);
+    const walk = (key: string, depth: number): boolean => {
+      let any = false;
+      const start = out.length;
       for (const entry of folders[key]?.entries ?? []) {
-        if (filter && !entry.name.toLowerCase().includes(filter.toLowerCase()) && !entry.dir) continue;
-        out.push({ entry, depth });
-        if (entry.dir && open.has(entry.path)) walk(entry.path, depth + 1);
+        if (entry.dir) {
+          const mark = out.length;
+          out.push({ entry, depth });
+          const inside = open.has(entry.path) ? walk(entry.path, depth + 1) : false;
+          if (needle && !inside && !matches(entry)) out.splice(mark, out.length - mark);
+          else any = true;
+        } else if (matches(entry)) {
+          out.push({ entry, depth });
+          any = true;
+        }
       }
+      return any || out.length > start;
     };
     walk("", 0);
     return out;
-  }, [folders, open, filter]);
+  }, [folders, open, needle]);
 
   const activate = useCallback(
     (entry: TreeEntry) => {
@@ -132,6 +151,11 @@ export function ExplorerView() {
     },
     [toggle],
   );
+
+  const collapseAll = () => {
+    setOpen(new Set());
+    setFilter("");
+  };
 
   const itemsFor = useCallback(
     (entry: TreeEntry): MenuItem[] => [
@@ -144,7 +168,19 @@ export function ExplorerView() {
         label: "See this file's history",
         icon: <History size={14} />,
         disabled: entry.dir,
-        onSelect: () => setSelected(entry),
+        onSelect: () => {
+          setSelected(entry);
+          setTab("history");
+        },
+      },
+      {
+        label: "Who wrote it",
+        icon: <FileSearch size={14} />,
+        disabled: entry.dir,
+        onSelect: () => {
+          setSelected(entry);
+          setTab("who");
+        },
       },
       {
         label: "Filter History to this path",
@@ -165,22 +201,48 @@ export function ExplorerView() {
             .catch(() => notify({ tone: "error", title: "Couldn't copy the path" }));
         },
       },
+      {
+        label: "Copy name",
+        icon: <Copy size={14} />,
+        onSelect: () => {
+          void navigator.clipboard
+            .writeText(entry.name)
+            .then(() => notify({ tone: "success", title: "Name copied" }))
+            .catch(() => notify({ tone: "error", title: "Couldn't copy the name" }));
+        },
+      },
     ],
     [editor, notify, setHistoryPath, setSection],
   );
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const i = rows.findIndex((r) => r.entry.path === selected?.path);
+    const go = (j: number) => {
+      const next = rows[Math.min(rows.length - 1, Math.max(0, j))];
+      if (next) setSelected(next.entry);
+    };
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      const next = rows[Math.min(rows.length - 1, Math.max(0, i + (e.key === "ArrowDown" ? 1 : -1)))];
-      if (next) setSelected(next.entry);
+      go(i + (e.key === "ArrowDown" ? 1 : -1));
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      go(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      go(rows.length - 1);
     } else if (e.key === "ArrowRight" && selected?.dir && !open.has(selected.path)) {
       e.preventDefault();
       toggle(selected);
-    } else if (e.key === "ArrowLeft" && selected?.dir && open.has(selected.path)) {
+    } else if (e.key === "ArrowLeft") {
       e.preventDefault();
-      toggle(selected);
+      if (selected?.dir && open.has(selected.path)) {
+        toggle(selected);
+      } else if (selected) {
+        // Out of a file, or out of a closed folder, means up to the folder holding it.
+        const parent = splitPath(selected.path).dir.replace(/\/$/, "");
+        const row = rows.find((r) => r.entry.path === parent);
+        if (row) setSelected(row.entry);
+      }
     } else if (e.key === "Enter" && selected) {
       e.preventDefault();
       if (selected.dir) toggle(selected);
@@ -193,7 +255,13 @@ export function ExplorerView() {
   if (root?.error) left = <ErrorNotice className="m-3" error={root.error} />;
   else if (!root) left = <Spinner label="Reading the folder" />;
   else if (rows.length === 0)
-    left = filter ? <EmptyState title="No matching files">Nothing here matches “{filter}”.</EmptyState> : <EmptyState title="This folder is empty">There are no files to show.</EmptyState>;
+    left = needle ? (
+      <EmptyState title="No matching files">
+        Nothing in the folders you have open matches “{filter}”. Open a folder to search inside it.
+      </EmptyState>
+    ) : (
+      <EmptyState title="This folder is empty">There are no files to show.</EmptyState>
+    );
   else
     left = (
       <div
@@ -202,7 +270,7 @@ export function ExplorerView() {
         aria-label="Files in this repository"
         tabIndex={0}
         onKeyDown={onKeyDown}
-        className="min-h-0 flex-1 overflow-auto outline-none"
+        className="min-h-0 flex-1 overflow-auto py-1 outline-none"
       >
         {rows.map(({ entry, depth }) => {
           const isOpen = open.has(entry.path);
@@ -223,7 +291,7 @@ export function ExplorerView() {
                 menu.openAtPointer(e);
               }}
               className={cx(
-                "group relative flex h-(--row-h) cursor-default items-center gap-1.5 pr-2 text-base",
+                "group relative mx-1 flex min-h-[calc(var(--row-h)+2px)] cursor-default items-center gap-1.5 rounded pr-1.5 text-base",
                 active ? "bg-selection" : "hover:bg-surface-2",
                 entry.ignored && "text-faint",
               )}
@@ -232,31 +300,31 @@ export function ExplorerView() {
               {/* A guide line per level of nesting: without them a deep tree is a wall of
                   names and you lose track of which folder you are inside. */}
               {Array.from({ length: depth }, (_, i) => (
-                <span key={i} aria-hidden className="ml-2 h-full w-0 shrink-0 border-l border-border" />
+                <span key={i} aria-hidden className="ml-2.5 h-full w-0 shrink-0 border-l border-border/60" />
               ))}
-              <span className={cx("ml-2 flex items-center gap-1.5", depth > 0 && "ml-1.5")}>
+              <span className={cx("flex items-center gap-1.5", depth > 0 ? "ml-1" : "ml-1.5")}>
                 <TreeCaret open={isOpen} hidden={!entry.dir} />
                 <FileGlyph name={entry.name} dir={entry.dir} open={isOpen} link={entry.link} />
               </span>
               <span className={cx("min-w-0 flex-1 truncate", entry.ignored && "italic")}>{entry.name}</span>
-              {!entry.dir && (
-                <IconButton
-                  label={`Open ${entry.name} in the editor`}
-                  icon={<ExternalLink size={13} />}
-                  size="sm"
-                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    editor(entry.path);
-                  }}
-                />
-              )}
               {change ? (
                 <StatusGlyph change={change} />
               ) : !entry.tracked && !entry.ignored ? (
                 <StatusGlyph change="untracked" />
               ) : null}
-              {entry.size != null && <span className="w-14 shrink-0 text-right font-mono text-xs text-faint">{fileSize(entry.size)}</span>}
+              {/* The size is the quietest thing here, so it keeps its column but only shows
+                  itself for the row you are on. A size against every name turned the tree into
+                  a table of numbers with the shape of the project buried in it. */}
+              {entry.size != null && (
+                <span
+                  className={cx(
+                    "w-14 shrink-0 text-right font-mono text-xs tabular-nums text-faint",
+                    active ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+                  )}
+                >
+                  {fileSize(entry.size)}
+                </span>
+              )}
             </div>
           );
         })}
@@ -265,11 +333,24 @@ export function ExplorerView() {
 
   if (!activeRepo) return null;
 
+  const files = rows.filter((r) => !r.entry.dir).length;
+
   return (
     <div className="flex h-full min-h-0">
       <div className="flex min-h-0 flex-col" style={{ width }}>
-        <div className="flex items-center gap-2 border-b border-border px-2 py-1.5">
-          <SearchField value={filter} onChange={setFilter} placeholder="Filter this folder…" label="Filter files" />
+        <div className="flex items-center gap-1.5 border-b border-border px-2 py-1.5">
+          <SearchField
+            value={filter}
+            onChange={setFilter}
+            placeholder="Filter the open folders…"
+            label="Filter files"
+          />
+          <IconButton
+            label="Collapse every folder"
+            icon={<ListCollapse size={14} />}
+            disabled={open.size === 0 && !filter}
+            onClick={collapseAll}
+          />
           <IconButton
             label="Refresh"
             icon={<RefreshCw size={14} />}
@@ -279,17 +360,24 @@ export function ExplorerView() {
           />
         </div>
         {left}
+        {/* Only while filtering: the rest of the time the tree says how much is in it. */}
+        {needle && (
+          <div className="flex shrink-0 items-center gap-2 border-t border-border px-2.5 py-1 text-xs text-faint">
+            <FolderTree size={12} aria-hidden />
+            <span className="truncate">{files} matching</span>
+          </div>
+        )}
       </div>
       <Splitter width={width} onChange={setWidth} label="Resize file tree" />
       <div className="min-w-0 flex-1 bg-surface">
         {selected && !selected.dir ? (
           <div className="flex h-full min-h-0 flex-col">
-            <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-              <FileGlyph name={selected.name} link={selected.link} size={15} />
-              <span className="min-w-0 flex-1 truncate font-mono text-[12px]" title={selected.path}>
-                {selected.path}
+            <div className="@container flex items-center gap-2.5 border-b border-border px-3 py-2">
+              <FileGlyph name={selected.name} link={selected.link} size={18} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-md font-medium leading-tight">{selected.name}</span>
+                <Crumbs path={selected.path} size={selected.size} />
               </span>
-              {selected.size != null && <span className="shrink-0 text-[11px] text-muted">{fileSize(selected.size)}</span>}
               <Segmented
                 value={tab}
                 onChange={setTab}
@@ -299,8 +387,15 @@ export function ExplorerView() {
                   { value: "who", label: "Who wrote it" },
                 ]}
               />
-              <Button size="sm" icon={<ExternalLink size={14} />} onClick={() => editor(selected.path)}>
-                Open in editor
+              {/* One button; at a narrow width it keeps the icon and drops the words, rather
+                  than pushing the tabs off the end of the row. */}
+              <Button
+                size="sm"
+                aria-label="Open in editor"
+                icon={<ExternalLink size={14} />}
+                onClick={() => editor(selected.path)}
+              >
+                <span className="hidden @[34rem]:inline">Open in editor</span>
               </Button>
             </div>
             <div className="min-h-0 flex-1">
@@ -309,11 +404,31 @@ export function ExplorerView() {
           </div>
         ) : (
           <EmptyState icon={<FileSearch size={22} />} title="Pick a file">
-            Its whole history appears here: every commit that changed it, and what each one did.
+            Its whole history appears here: every commit that changed it, what each one did, and who is credited with
+            the lines it has now.
           </EmptyState>
         )}
       </div>
       {menu.at && menuFor && <Menu items={itemsFor(menuFor)} at={menu.at} onClose={menu.close} />}
     </div>
+  );
+}
+
+/** The folders above a file, so you can see where you are without reading a long mono path. */
+function Crumbs({ path, size }: { path: string; size: number | null }) {
+  const parts = path.split("/").slice(0, -1);
+  return (
+    // The line truncates as a whole: truncating each folder separately turned "src › lib" into
+    // "s… › l…", which tells you less than nothing.
+    <span className="flex min-w-0 items-center gap-0.5 truncate whitespace-nowrap text-xs text-muted" title={path}>
+      {parts.map((p, i) => (
+        <span key={i} className="flex items-center gap-0.5">
+          {i > 0 && <ChevronRight size={10} aria-hidden className="shrink-0 text-faint" />}
+          <span>{p}</span>
+        </span>
+      ))}
+      {parts.length === 0 && <span className="text-faint">in the repository root</span>}
+      {size != null && <span className="ml-1.5 shrink-0 text-faint">· {fileSize(size)}</span>}
+    </span>
   );
 }

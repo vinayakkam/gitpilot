@@ -17,6 +17,7 @@ import { useStore, type SettingsTab } from "@/store/AppStore";
 import { UpdateSettings } from "@/features/updates/UpdateSettings";
 import { AiPane } from "./AiPane";
 import { AppearancePane } from "./AppearancePane";
+import { ExtendPane } from "./ExtendPane";
 import { ClaudeAccount } from "./ClaudeAccount";
 import { SigningSettings } from "./SigningSettings";
 import { GitHubAccountCard } from "@/features/github/GitHubAccountCard";
@@ -34,6 +35,7 @@ const TABS: { id: SettingsTab; label: string; icon: ReactNode; keywords: string 
   { id: "remote", label: "Remote control", icon: <Smartphone size={15} />, keywords: "remote control phone mobile pair pairing qr code scan relay android away from home college fetch pull push commit from phone" },
   { id: "ai", label: "AI", icon: <Sparkles size={15} />, keywords: "ai commit message suggestions openrouter model key api anthropic claude openai ollama lm studio privacy provider free" },
   { id: "claude", label: "Coding assistant", icon: <Terminal size={15} />, keywords: "assistant claude code opencode open code account sign in login subscription terminal executable path launch prompt" },
+  { id: "extend", label: "Command line and MCP", icon: <Terminal size={15} />, keywords: "cli command line terminal gitpilot shell path mcp model context protocol server claude code opencode agent tools integration install launcher" },
   { id: "updates", label: "Updates", icon: <Download size={15} />, keywords: "update version check automatic install restart release" },
   { id: "about", label: "About", icon: <Info size={15} />, keywords: "about version platform data folder backups website github" },
 ];
@@ -85,6 +87,7 @@ export function SettingsView() {
           {active === "remote" && <RemotePane />}
           {active === "ai" && <AiPane settings={settings} save={saveSettings} />}
           {active === "claude" && <AssistantPane {...props} />}
+          {active === "extend" && <ExtendPane />}
           {active === "updates" && <UpdatesPane />}
           {active === "about" && <AboutPane />}
         </div>

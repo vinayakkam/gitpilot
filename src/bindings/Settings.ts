@@ -9,6 +9,7 @@ import type { GitHubSettings } from "./GitHubSettings";
 import type { OpenCodeSettings } from "./OpenCodeSettings";
 import type { PullStrategy } from "./PullStrategy";
 import type { RemoteSettings } from "./RemoteSettings";
+import type { SidebarSettings } from "./SidebarSettings";
 import type { Theme } from "./Theme";
 import type { ToolsSettings } from "./ToolsSettings";
 
@@ -20,7 +21,11 @@ settingsVersion: number, theme: Theme,
 /**
  * Accent colour: a preset name from `ACCENT_PRESETS` or a custom `#rrggbb`.
  */
-accent: string, density: Density, diffMode: DiffMode, syntaxHighlighting: boolean, 
+accent: string, density: Density, 
+/**
+ * What the sidebar shows, and in what order.
+ */
+sidebar: SidebarSettings, diffMode: DiffMode, syntaxHighlighting: boolean, 
 /**
  * Explicit git executable; empty = auto-detect.
  */

@@ -16,6 +16,8 @@ const api = vi.hoisted(() => ({
   commitDiffFile: vi.fn(),
   editorOpen: vi.fn(),
   fileAttribution: vi.fn(),
+  creditScan: vi.fn(),
+  creditStrip: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({ api, onProgress: () => Promise.resolve(() => {}) }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
@@ -78,6 +80,7 @@ beforeEach(() => {
   api.fileTimeline.mockResolvedValue({ changes: [change], hasMore: false });
   api.commitDiffFile.mockResolvedValue(diff);
   api.fileAttribution.mockResolvedValue({
+    gap: null,
     totalLines: 100,
     agentLines: 30,
     truncated: false,
@@ -88,6 +91,11 @@ beforeEach(() => {
   });
   window.matchMedia = vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
 });
+
+// jsdom has <dialog> but not showModal, as the other dialog tests also work around.
+HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+  this.open = true;
+};
 
 const inStore = (ui: React.ReactNode) => render(<AppStoreProvider>{ui}</AppStoreProvider>);
 
@@ -123,8 +131,9 @@ describe("ExplorerView", () => {
 
     await waitFor(() => expect(api.fileTimeline).toHaveBeenCalledWith(1, "src/main.rs", 40));
     expect(await screen.findByText("Teach the parser about tabs")).toBeInTheDocument();
-    expect(screen.getByText("← src/old.rs")).toBeInTheDocument();
+    expect(screen.getByText(/was src\/old\.rs/)).toBeInTheDocument();
     expect(screen.getByText("+12")).toBeInTheDocument();
+    expect(screen.getByText("−3")).toBeInTheDocument();
     // The diff shown is the one for the path the file had at that commit.
     await waitFor(() => expect(api.commitDiffFile).toHaveBeenCalledWith(1, "a".repeat(40), "src/main.rs", "src/old.rs"));
   });
@@ -145,6 +154,63 @@ describe("ExplorerView", () => {
     fireEvent.click(await screen.findByText("notes.txt"));
 
     expect(await screen.findByText("No commits yet")).toBeInTheDocument();
+  });
+
+  it("filters down to matching files and drops folders with nothing in them", async () => {
+    inStore(<ExplorerView />);
+    fireEvent.click(await screen.findByText("src"));
+    await screen.findByText("main.rs");
+
+    fireEvent.change(screen.getByLabelText("Filter files"), { target: { value: "main" } });
+
+    // The match stays, with the folder that holds it; everything else goes.
+    expect(screen.getByText("main.rs")).toBeInTheDocument();
+    expect(screen.getByText("src")).toBeInTheDocument();
+    expect(screen.queryByText("README.md")).not.toBeInTheDocument();
+    // A folder with no match inside it is not left standing empty.
+    expect(screen.queryByText("build")).not.toBeInTheDocument();
+    expect(screen.getByText(/1 matching/)).toBeInTheDocument();
+  });
+
+  it("collapses every folder at once", async () => {
+    inStore(<ExplorerView />);
+    fireEvent.click(await screen.findByText("src"));
+    expect(await screen.findByText("main.rs")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse every folder" }));
+
+    expect(screen.queryByText("main.rs")).not.toBeInTheDocument();
+    expect(screen.getByText("src")).toBeInTheDocument();
+  });
+
+  it("explains itself instead of failing when blame has nothing to say about a file", async () => {
+    // A file that was never committed used to arrive here as `fatal: no such path … in HEAD`.
+    api.fileAttribution.mockResolvedValue({
+      gap: "untracked",
+      totalLines: 0,
+      agentLines: 0,
+      truncated: false,
+      shares: [],
+    });
+    inStore(<ExplorerView />);
+    fireEvent.click(await screen.findByText("notes.txt"));
+    fireEvent.click(screen.getByRole("radio", { name: "Who wrote it" }));
+
+    expect(await screen.findByText("Not committed yet")).toBeInTheDocument();
+    expect(screen.queryByText(/fatal/)).not.toBeInTheDocument();
+  });
+
+  it("offers to take the agent credits out when an agent is credited", async () => {
+    api.creditScan.mockResolvedValue({ commits: [], scanned: 0, hasMerge: false, base: null });
+    inStore(<ExplorerView />);
+    fireEvent.click(await screen.findByText("README.md"));
+    fireEvent.click(screen.getByRole("radio", { name: "Who wrote it" }));
+
+    expect(await screen.findByText(/of this file .* comes from a commit that credits an agent/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Remove agent credits/ }));
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    await waitFor(() => expect(api.creditScan).toHaveBeenCalled());
   });
 });
 

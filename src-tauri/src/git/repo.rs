@@ -293,7 +293,7 @@ impl Repo<'_> {
         Ok((git_dir, common))
     }
 
-    async fn is_unborn(&self) -> bool {
+    pub(crate) async fn is_unborn(&self) -> bool {
         self.git
             .run(
                 self.path,

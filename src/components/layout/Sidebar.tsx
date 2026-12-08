@@ -44,6 +44,33 @@ export const SECTIONS: { id: Section; label: string; icon: ReactNode; key: strin
   { id: "assistant", label: "Assistant", icon: <Sparkles size={16} />, key: "6", group: "Help" },
 ];
 
+/**
+ * The sections to show, in the order to show them.
+ *
+ * `order` is the user's arrangement from Settings → Appearance; anything it doesn't mention
+ * keeps its default place, so a section added in a later version appears where it was meant to
+ * rather than at the end. A hidden section that is the one currently open is shown anyway --
+ * hiding the page you are looking at should not leave you with no way back to it.
+ */
+export function arrangeSections(
+  sidebar: { order: string[]; hidden: string[] } | null | undefined,
+  current?: Section,
+): typeof SECTIONS {
+  const order = sidebar?.order ?? [];
+  const hidden = new Set(sidebar?.hidden ?? []);
+  const rank = new Map(order.map((id, i) => [id, i]));
+  const fallback = new Map(SECTIONS.map((s, i) => [s.id, i]));
+  return SECTIONS.filter((s) => !hidden.has(s.id) || s.id === current).sort((a, b) => {
+    const ra = rank.get(a.id);
+    const rb = rank.get(b.id);
+    if (ra != null && rb != null) return ra - rb;
+    // One of them was arranged and the other was not: keep the arranged ones' relative places
+    // and slot the rest in by where they sit by default.
+    if (ra != null || rb != null) return (ra ?? fallback.get(a.id)!) - (rb ?? fallback.get(b.id)!);
+    return fallback.get(a.id)! - fallback.get(b.id)!;
+  });
+}
+
 function NavItem({
   icon,
   label,
@@ -101,7 +128,7 @@ export function useMediaQuery(query: string): boolean {
 }
 
 export function Sidebar() {
-  const { repos, activeRepo, page, section, setPage, setSection, openRepo, status, setPaletteOpen } = useStore();
+  const { repos, activeRepo, page, section, setPage, setSection, openRepo, status, setPaletteOpen, settings } = useStore();
   const { addExisting, startClone, createNew } = useRepoActions();
   const [pinnedCollapsed, setCollapsed] = useState(() => {
     try {
@@ -129,6 +156,9 @@ export function Sidebar() {
     });
   };
 
+  const shown = arrangeSections(settings?.sidebar, section);
+  const showGroups = settings?.sidebar.showGroups ?? true;
+  const showCounts = settings?.sidebar.showCounts ?? true;
   const changeCount = status ? new Set(status.files.map((f) => f.path)).size : 0;
   const conflicts = status?.files.some((f) => f.area === "conflicted") ?? false;
 
@@ -194,9 +224,9 @@ export function Sidebar() {
       </div>
 
       <div className={cx("flex flex-1 flex-col gap-px overflow-y-auto px-2", collapsed && "px-1.5")}>
-        {SECTIONS.map((s, i) => (
+        {shown.map((s, i) => (
           <Fragment key={s.id}>
-          {s.group !== SECTIONS[i - 1]?.group &&
+          {showGroups && s.group !== shown[i - 1]?.group &&
             (collapsed ? (
               i > 0 && <div className="mx-2 my-1.5 h-px bg-border" aria-hidden />
             ) : (
@@ -216,7 +246,7 @@ export function Sidebar() {
                 <span className="rounded-sm border border-border px-1 text-[10px] font-medium text-faint" title="Still being worked on. It may not read well on a busy history yet.">
                   WIP
                 </span>
-              ) : s.id === "changes" && changeCount > 0 ? (
+              ) : s.id === "changes" && changeCount > 0 && showCounts ? (
                 <span className={cx("flex items-center gap-1 text-xs tabular-nums", conflicts ? "text-conflict" : "text-faint")}>
                   {conflicts && <TriangleAlert size={12} aria-label="Conflicts" />}
                   {changeCount}
