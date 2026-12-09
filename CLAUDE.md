@@ -221,8 +221,8 @@ used from a real phone; 0.8.0 (asking before risky commands, control between com
 per-file timeline, Antigravity) is unit/integration/component-tested but has not been run in
 the real app or against real hardware — see Known issues #17. 0.8.5 (installing the coding tools,
 their MCP servers, `gitpilot mcp`): command shapes, installs and the MCP handshake were run against
-the real tools on Linux in throwaway homes and npm prefixes; not clicked through in the app, and
-nothing of it run on Windows — see Known issues #22.
+the real tools on Linux in throwaway homes and npm prefixes, and the Rust suite passed on Windows CI;
+not clicked through in the app, and not used on a real Windows machine — see Known issues #22.
 
 Environment notes: `cargo test`/`cargo clippy` rebuild `target/debug/gitpilot` in dev-server mode (it
 loads http://localhost:1420), so for manual runs use `npm run tauri dev` or a `tauri build` output.

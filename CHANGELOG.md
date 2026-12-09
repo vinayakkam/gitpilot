@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.5 — unreleased
+## 0.8.5 — 2026-12-09
 
 ### Setting the coding tools up, for real
 - **Settings → Command line and MCP now does what it showed.** Install Claude Code or OpenCode
@@ -36,7 +36,7 @@
 - On Windows the tool's own `.exe` is run rather than npm's `.cmd` shim, so an MCP server's JSON
   is never re-read by `cmd.exe`.
 
-## 0.8.3 — unreleased
+## 0.8.3 — 2026-12-08
 
 ### Setting the coding tools up: everything but the doing
 - **The whole feature is here, switched off.** GitPilot can install Claude Code and OpenCode,
@@ -61,7 +61,7 @@
   followed all the way back, a file deleted and written again, and a commit whose whole message
   is a credit line being flagged but never emptied.
 
-## 0.8.2 — unreleased
+## 0.8.2 — 2026-12-08
 
 ### Graph is gone
 - **The Graph view has been removed.** It was drawn three times — lanes, then a tree, then a
