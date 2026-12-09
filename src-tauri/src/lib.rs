@@ -11,6 +11,7 @@ pub mod extend;
 pub mod git;
 pub mod github;
 pub mod github_pr;
+pub mod mcp;
 pub mod opencode;
 pub mod remote;
 pub mod secrets;

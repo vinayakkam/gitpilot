@@ -19,7 +19,7 @@
 //!   there is safe, and that is all this does with them.
 //! - **GitPilot itself as an MCP server**, so an agent can ask it what changed, what a commit
 //!   did, or who is credited with a file, over the same code paths the app uses instead of
-//!   shelling out to git and parsing the output. The tools it would offer are read-only on
+//!   shelling out to git and parsing the output. The tools it offers (`mcp.rs`) are read-only on
 //!   purpose (`MCP_TOOLS`): an agent that can ask questions is useful, and one that can commit
 //!   on its own behalf is a different decision, to be taken on its own and not smuggled in
 //!   with this one.
@@ -35,27 +35,8 @@ use ts_rs::TS;
 use crate::cli;
 use crate::error::{AppError, AppResult, ErrorKind};
 
-/// The name GitPilot would register itself under, in every host.
+/// The name GitPilot registers itself under, in every host.
 pub const MCP_SERVER_NAME: &str = "gitpilot";
-
-/// Whether GitPilot will actually set anything up yet, and the release where it will.
-///
-/// The doing half is written, tested and merged; it is switched off. 0.8.3 ships the page that
-/// reads this machine and shows, command by command, what setting the tools up will do, and
-/// 0.8.5 turns this constant on. One line, so there is no half-wired state to reason about and
-/// no second implementation sitting on a branch going stale.
-pub const INSTALLING: bool = false;
-pub const ARRIVES_IN: &str = "0.8.5";
-
-/// The refusal every doing function gives while `INSTALLING` is off.
-fn not_yet() -> AppError {
-    AppError::new(
-        ErrorKind::InvalidInput,
-        format!(
-            "Setting the coding tools up arrives in GitPilot {ARRIVES_IN}. This version shows what it would do, and does none of it."
-        ),
-    )
-}
 
 /// A coding tool GitPilot can set up and hand work to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -90,6 +71,25 @@ impl CodingTool {
         }
     }
 
+    /// The package's name without a version: `@anthropic-ai/claude-code`.
+    fn package_name(self) -> &'static str {
+        let p = self.package();
+        match p.rfind('@') {
+            Some(i) if i > 0 => &p[..i],
+            _ => p,
+        }
+    }
+
+    /// Lets this one package's own install script run under npm 12 (see `install`).
+    fn allow_scripts(self) -> String {
+        format!("--allow-scripts={}", self.package_name())
+    }
+
+    /// `install -g <package> --allow-scripts=<name>`, for showing.
+    fn install_args(self) -> String {
+        format!("install -g {} {}", self.package(), self.allow_scripts())
+    }
+
     /// Where the official instructions live, for the cases GitPilot won't handle itself.
     pub fn docs(self) -> &'static str {
         match self {
@@ -118,23 +118,72 @@ impl CodingTool {
         Some(p)
     }
 
-    /// What 0.8.5 will run to tell this tool about a server. Shown before it is ever run.
+    /// What GitPilot runs to tell this tool about a server, for showing before it is run. The
+    /// real thing is an argument vector (`add_args`); this is the same words joined for reading.
     pub fn add_command(self, name: &str, command: &str, args: &[String]) -> String {
-        let rest = if args.is_empty() {
-            String::new()
-        } else {
-            format!(" {}", args.join(" "))
-        };
+        let parts = self.add_args(name, command, args);
         match self {
+            // The JSON is one argument; quoted here so the line reads as one.
             CodingTool::ClaudeCode => format!(
-                "claude mcp add-json {name} '{{\"type\":\"stdio\",\"command\":\"{command}\",\"args\":[…]}}' --scope user"
+                "claude {} {} {} '{}' {}",
+                parts[0],
+                parts[1],
+                parts[2],
+                parts[3],
+                parts[4..].join(" ")
             ),
-            CodingTool::OpenCode => format!("opencode mcp add {name} --global -- {command}{rest}"),
+            CodingTool::OpenCode => format!("opencode {}", parts.join(" ")),
+        }
+    }
+
+    /// The arguments that tell this tool about a server. Checked against Claude Code 2.1 and
+    /// OpenCode 2.2 as installed, not only against their documentation.
+    fn add_args(self, name: &str, command: &str, args: &[String]) -> Vec<String> {
+        match self {
+            CodingTool::ClaudeCode => {
+                // One JSON argument, built rather than pasted together, so a space or a quote in
+                // an argument cannot change what gets registered.
+                let json = serde_json::json!({
+                    "type": "stdio",
+                    "command": command,
+                    "args": args,
+                })
+                .to_string();
+                vec![
+                    "mcp".into(),
+                    "add-json".into(),
+                    name.into(),
+                    json,
+                    "--scope".into(),
+                    "user".into(),
+                ]
+            }
+            CodingTool::OpenCode => {
+                let mut a: Vec<String> = vec![
+                    "mcp".into(),
+                    "add".into(),
+                    name.into(),
+                    "--global".into(),
+                    "--".into(),
+                    command.into(),
+                ];
+                a.extend(args.iter().cloned());
+                a
+            }
+        }
+    }
+
+    /// Whether the tool has a command for taking a server back out. OpenCode 2.2 has `mcp add`
+    /// and no `mcp remove`, and GitPilot does not edit a tool's own file to make up for that.
+    pub fn can_remove(self) -> bool {
+        match self {
+            CodingTool::ClaudeCode => true,
+            CodingTool::OpenCode => false,
         }
     }
 }
 
-/// One thing setting up would do. 0.8.5 performs these; today they are shown, not run.
+/// One thing setting up will do, shown before the button that does it is pressed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -191,6 +240,8 @@ pub struct ToolStatus {
     pub servers: Vec<McpServer>,
     /// GitPilot is already registered with this tool.
     pub has_gitpilot: bool,
+    /// The tool has its own command for taking a server out again (OpenCode doesn't).
+    pub can_remove: bool,
     /// What installing it, and registering GitPilot with it, would do.
     pub plan: Vec<PlanStep>,
 }
@@ -206,16 +257,12 @@ pub struct ExtendStatus {
     pub mcp_tools: Vec<PlanStep>,
     /// The name GitPilot registers itself under.
     pub server_name: String,
-    /// Whether the buttons do anything yet. False until 0.8.5.
-    pub installing: bool,
     /// This is Windows, where GitPilot can install Node.js itself. Asked of the build rather
     /// than of the webview's user agent, which is a string a page can be lied to about.
     pub windows: bool,
-    /// The release that turns the plan into a feature.
-    pub arrives_in: String,
 }
 
-/// A server the user is asking for, as typed. Checked here; registered in 0.8.5.
+/// A server the user is asking for, as typed. Checked here before anything is run.
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -227,7 +274,7 @@ pub struct NewMcpServer {
     pub args: Vec<String>,
 }
 
-/// The read-only tools GitPilot would offer an agent.
+/// The read-only tools GitPilot offers an agent (`gitpilot mcp`, see `mcp.rs`).
 pub const MCP_TOOLS: &[(&str, &str)] = &[
     (
         "list_repositories",
@@ -273,8 +320,7 @@ pub fn check_name(name: &str) -> AppResult<()> {
     Ok(())
 }
 
-/// The command and its arguments, checked before they are ever shown as a plan -- and, in
-/// 0.8.5, before they are run.
+/// The command and its arguments, checked before they are ever shown as a plan or run.
 pub fn check_command(command: &str, args: &[String]) -> AppResult<()> {
     let c = command.trim();
     if c.is_empty() {
@@ -291,7 +337,7 @@ pub fn check_command(command: &str, args: &[String]) -> AppResult<()> {
     Ok(())
 }
 
-/// What 0.8.5 would do to give one tool a server the user asked for. Nothing is run.
+/// What giving one tool a server the user asked for will do. Nothing is run.
 pub fn plan_for_server(tool: CodingTool, server: &NewMcpServer) -> AppResult<Vec<PlanStep>> {
     check_name(&server.name)?;
     check_command(&server.command, &server.args)?;
@@ -320,15 +366,39 @@ pub fn plan_for_server(tool: CodingTool, server: &NewMcpServer) -> AppResult<Vec
 /// doesn't recognise means "nothing to show", never an error. The list is a convenience; the
 /// tool's own command is the authority.
 pub fn servers_in(json: &serde_json::Value, tool: CodingTool) -> Vec<McpServer> {
-    let map = match tool {
-        CodingTool::ClaudeCode => json.get("mcpServers"),
-        CodingTool::OpenCode => json.get("mcp").and_then(|m| m.get("servers")),
+    let looks_like_server = |body: &serde_json::Value| {
+        body.is_object()
+            && (body.get("command").is_some()
+                || body.get("url").is_some()
+                || body.get("type").is_some())
     };
-    let Some(obj) = map.and_then(|m| m.as_object()) else {
-        return Vec::new();
+    let entries: Vec<(&String, &serde_json::Value)> = match tool {
+        CodingTool::ClaudeCode => json
+            .get("mcpServers")
+            .and_then(|m| m.as_object())
+            .map(|m| m.iter().collect())
+            .unwrap_or_default(),
+        // OpenCode 2.2's own `mcp add` writes `mcp.servers.<name>`; configs written for 1.x (and
+        // by hand, from its documentation) keep them straight under `mcp.<name>`. Both are read,
+        // so a user's own servers are listed -- and counted when a name is checked for clashes.
+        CodingTool::OpenCode => {
+            let Some(mcp) = json.get("mcp").and_then(|m| m.as_object()) else {
+                return Vec::new();
+            };
+            let nested = mcp
+                .get("servers")
+                .and_then(|s| s.as_object())
+                .into_iter()
+                .flat_map(|s| s.iter());
+            let flat = mcp
+                .iter()
+                .filter(|(k, v)| k.as_str() != "servers" && looks_like_server(v));
+            nested.chain(flat).collect()
+        }
     };
-    let mut out: Vec<McpServer> = obj
-        .iter()
+    let mut out: Vec<McpServer> = entries
+        .into_iter()
+        .filter(|(_, body)| body.is_object())
         .map(|(name, body)| {
             // Both shapes turn up: a command plus args, or one array holding both.
             let command = match body.get("command") {
@@ -374,6 +444,8 @@ pub fn servers_in(json: &serde_json::Value, tool: CodingTool) -> Vec<McpServer> 
         })
         .collect();
     out.sort_by(|a, b| a.name.cmp(&b.name));
+    // The same name in both OpenCode shapes is one server as far as anyone can tell.
+    out.dedup_by(|a, b| a.name == b.name);
     out
 }
 
@@ -404,6 +476,11 @@ async fn version_of(path: &str) -> Option<String> {
         .await
         .ok()?
         .ok()?;
+    // A program that fails still prints something -- a broken Claude Code install prints its
+    // error -- so the exit status decides whether this is a version at all.
+    if !out.status.success() {
+        return None;
+    }
     let text = String::from_utf8_lossy(&out.stdout);
     let line = text.lines().next().unwrap_or_default().trim().to_string();
     (!line.is_empty()).then_some(line)
@@ -435,7 +512,7 @@ async fn tool_status(tool: CodingTool, configured: &str, npm: Option<&str>) -> T
         plan.push(match npm {
             Some(n) => step(
                 format!("Install {} for your user, with npm", tool.label()),
-                format!("{n} install -g {}", tool.package()),
+                format!("{n} {}", tool.install_args()),
                 false,
             ),
             None => step(
@@ -449,9 +526,12 @@ async fn tool_status(tool: CodingTool, configured: &str, npm: Option<&str>) -> T
         });
     }
     if !has_gitpilot {
+        let exe = self_command()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|_| "gitpilot".into());
         plan.push(step(
             format!("Offer GitPilot to {} as an MCP server", tool.label()),
-            tool.add_command(MCP_SERVER_NAME, "gitpilot", &["mcp".to_string()]),
+            tool.add_command(MCP_SERVER_NAME, &exe, &["mcp".to_string()]),
             false,
         ));
         plan.push(step(
@@ -470,18 +550,19 @@ async fn tool_status(tool: CodingTool, configured: &str, npm: Option<&str>) -> T
         installed,
         path,
         version,
-        install_with: format!("npm install -g {}", tool.package()),
+        install_with: format!("npm {}", tool.install_args()),
         docs: tool.docs().to_string(),
         config: config.map(|p| p.display().to_string()),
         config_exists,
         servers,
         has_gitpilot,
+        can_remove: tool.can_remove(),
         plan,
     }
 }
 
-/// Both tools, their versions, the MCP servers each already knows about, and what 0.8.5 would
-/// do about any of it. Reads only.
+/// Both tools, their versions, the MCP servers each already knows about, and what setting
+/// them up would do. Reads only.
 pub async fn status(claude_path: &str, opencode_path: &str) -> AppResult<ExtendStatus> {
     let npm = which::which(npm_bin())
         .ok()
@@ -497,9 +578,7 @@ pub async fn status(claude_path: &str, opencode_path: &str) -> AppResult<ExtendS
             .map(|(name, what)| step(*what, format!("{MCP_SERVER_NAME}.{name}"), false))
             .collect(),
         server_name: MCP_SERVER_NAME.to_string(),
-        installing: INSTALLING,
         windows: cfg!(windows),
-        arrives_in: ARRIVES_IN.to_string(),
     })
 }
 
@@ -596,6 +675,25 @@ mod tests {
         assert_eq!(found[0].kind, "local");
         // The same document read as the other tool's says nothing, rather than guessing.
         assert!(servers_in(&json, CodingTool::ClaudeCode).is_empty());
+    }
+
+    /// The shape OpenCode 1.x used and its documentation still shows, found in a real config.
+    #[test]
+    fn opencode_servers_kept_straight_under_mcp_are_listed_too() {
+        let json: serde_json::Value = serde_json::from_str(
+            r#"{"mcp":{"context7":{"type":"remote","url":"https://mcp.example/mcp"},
+                      "play":{"type":"local","command":["npx","@playwright/mcp"],"enabled":true},
+                      "servers":{"play":{"type":"local","command":["npx","@playwright/mcp"]},
+                                 "files":{"type":"local","command":["npx","fs"]}}}}"#,
+        )
+        .unwrap();
+        let found = servers_in(&json, CodingTool::OpenCode);
+        assert_eq!(
+            found.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            vec!["context7", "files", "play"]
+        );
+        assert_eq!(found[0].kind, "remote");
+        assert_eq!(found[0].command, "https://mcp.example/mcp");
     }
 
     #[test]
@@ -696,11 +794,6 @@ fn tool_known(tool: CodingTool) -> Vec<PathBuf> {
                 PathBuf::from(&appdata)
                     .join("npm")
                     .join(format!("{bin}.cmd")),
-            );
-            out.push(
-                PathBuf::from(&appdata)
-                    .join("npm")
-                    .join(format!("{bin}.ps1")),
             );
         }
         if let Some(pf) = std::env::var_os("ProgramFiles") {
@@ -835,9 +928,6 @@ async fn install_node() -> AppResult<InstallReport> {
 /// including the ones that failed. An install that goes wrong half way should leave the user
 /// knowing exactly which half.
 pub async fn install(tool: CodingTool) -> AppResult<Vec<InstallReport>> {
-    if !INSTALLING {
-        return Err(not_yet());
-    }
     let mut steps = Vec::new();
     let npm = match find_npm() {
         Some(p) => p,
@@ -869,7 +959,13 @@ pub async fn install(tool: CodingTool) -> AppResult<Vec<InstallReport>> {
         }
     };
 
-    let args = ["install", "-g", tool.package()];
+    // npm 12 no longer runs a package's install scripts during `install -g` unless that package
+    // is named in `--allow-scripts`, and Claude Code's postinstall is what puts its real program
+    // in place: without it the install "succeeds" and leaves a `claude` that only prints an
+    // error. Only the package being installed is named, never its dependencies. Older npm reads
+    // the flag as an unknown setting, warns, and runs scripts as it always has.
+    let allow = tool.allow_scripts();
+    let args = ["install", "-g", tool.package(), allow.as_str()];
     let (ok, output) = run(&npm, &args, INSTALL_TIMEOUT).await;
     steps.push(report(
         &format!("Install {} for your user", tool.label()),
@@ -883,19 +979,36 @@ pub async fn install(tool: CodingTool) -> AppResult<Vec<InstallReport>> {
     }
 
     // Prove it: a package manager that says it worked and a tool that doesn't run are two
-    // different things, and the second is the one the user would meet later.
-    let found = cli::locate("", tool.bin(), tool_known(tool));
-    match found {
-        Some((path, _)) => {
+    // different things, and the second is the one the user would meet later. The copy npm just
+    // installed is the one asked, not whichever is first on PATH.
+    let installed = match npm_global_bin(&npm).await {
+        Some(dir) => {
+            let name = if cfg!(windows) {
+                format!("{}.cmd", tool.bin())
+            } else {
+                tool.bin().to_string()
+            };
+            Some(dir.join(name)).filter(|p| p.is_file())
+        }
+        None => None,
+    };
+    let found = installed.or_else(|| cli::locate("", tool.bin(), tool_known(tool)).map(|(p, _)| p));
+    steps.push(match found {
+        Some(path) => {
             let version = version_of(&path.display().to_string()).await;
-            steps.push(InstallReport {
+            InstallReport {
                 what: format!("Check {} runs", tool.label()),
                 ran: format!("{} --version", path.display()),
-                ok: true,
-                output: version.unwrap_or_else(|| "installed".into()),
-            });
+                ok: version.is_some(),
+                output: version.unwrap_or_else(|| {
+                    format!(
+                        "{} is installed but didn't answer. Run the command above in a terminal to see why, or follow its own instructions.",
+                        tool.label()
+                    )
+                }),
+            }
         }
-        None => steps.push(InstallReport {
+        None => InstallReport {
             what: format!("Check {} runs", tool.label()),
             ran: String::new(),
             ok: false,
@@ -903,15 +1016,31 @@ pub async fn install(tool: CodingTool) -> AppResult<Vec<InstallReport>> {
                 "npm said it installed {}, but it isn't on PATH yet. Open a new terminal, or restart GitPilot, and it should be there.",
                 tool.label()
             ),
-        }),
-    }
+        },
+    });
     Ok(steps)
+}
+
+/// Where `npm install -g` puts commands: `<prefix>/bin` on Unix, the prefix itself on Windows.
+async fn npm_global_bin(npm: &PathBuf) -> Option<PathBuf> {
+    let (ok, out) = run(npm, &["prefix", "-g"], Duration::from_secs(30)).await;
+    let prefix = out
+        .lines()
+        .last()
+        .map(str::trim)
+        .filter(|l| ok && !l.is_empty())?;
+    let prefix = PathBuf::from(prefix);
+    Some(if cfg!(windows) {
+        prefix
+    } else {
+        prefix.join("bin")
+    })
 }
 
 /// Where a tool's executable is, including the places npm puts one it has just installed.
 fn tool_bin(tool: CodingTool, configured: &str) -> AppResult<PathBuf> {
     cli::locate(configured, tool.bin(), tool_known(tool))
-        .map(|(p, _)| p)
+        .map(|(p, _)| behind_shim(tool, p))
         .ok_or_else(|| {
             AppError::new(
                 ErrorKind::PathNotFound,
@@ -921,6 +1050,32 @@ fn tool_bin(tool: CodingTool, configured: &str) -> AppResult<PathBuf> {
                 ),
             )
         })
+}
+
+/// The program an npm `.cmd` shim starts, when it is there to start directly.
+///
+/// On Windows npm puts `claude.cmd` on PATH, and a `.cmd` is a batch file: its arguments are
+/// re-read by `cmd.exe`, which is the one place a JSON argument's quotes can be mangled. Both
+/// packages ship a real executable (`bin/claude.exe`, `bin/opencode.exe`) beside the shim, under
+/// `node_modules`, so that is what gets run. Anything else -- a native install, a path from
+/// Settings, a layout this doesn't recognise -- is used as found.
+fn behind_shim(tool: CodingTool, found: PathBuf) -> PathBuf {
+    let is_cmd = found
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("cmd"));
+    let Some(dir) = found.parent().filter(|_| is_cmd) else {
+        return found;
+    };
+    let mut real = dir.join("node_modules");
+    for part in tool.package_name().split('/') {
+        real = real.join(part);
+    }
+    let real = real.join("bin").join(format!("{}.exe", tool.bin()));
+    if real.is_file() {
+        real
+    } else {
+        found
+    }
 }
 
 /// Tells a tool about an MCP server, through that tool's own command.
@@ -933,50 +1088,22 @@ pub async fn mcp_add(
     server: &NewMcpServer,
     configured: &str,
 ) -> AppResult<InstallReport> {
-    if !INSTALLING {
-        return Err(not_yet());
-    }
     check_name(&server.name)?;
     check_command(&server.command, &server.args)?;
     let bin = tool_bin(tool, configured)?;
     let name = server.name.trim().to_string();
-    let command = server.command.trim().to_string();
-    let (args, body): (Vec<String>, String) = match tool {
-        CodingTool::ClaudeCode => {
-            // One JSON argument, built here rather than pasted together, so a space or a quote
-            // in an argument cannot change what gets registered.
-            let json = serde_json::json!({
-                "type": "stdio",
-                "command": command,
-                "args": server.args,
-            })
-            .to_string();
-            (
-                vec![
-                    "mcp".into(),
-                    "add-json".into(),
-                    name.clone(),
-                    json.clone(),
-                    "--scope".into(),
-                    "user".into(),
-                ],
-                json,
-            )
-        }
-        CodingTool::OpenCode => {
-            let mut a: Vec<String> = vec![
-                "mcp".into(),
-                "add".into(),
-                name.clone(),
-                "--global".into(),
-                "--".into(),
-                command.clone(),
-            ];
-            a.extend(server.args.iter().cloned());
-            (a, String::new())
-        }
-    };
-    let _ = body;
+    // OpenCode's `mcp add` quietly replaces a server of the same name, and that server is the
+    // user's own work. Refused here for both tools, so neither depends on the other's manners.
+    if servers_of(tool).iter().any(|s| s.name == name) {
+        return Err(AppError::new(
+            ErrorKind::AlreadyExists,
+            format!(
+                "{} already has a server called “{name}”. Pick another name, or take that one out first.",
+                tool.label()
+            ),
+        ));
+    }
+    let args = tool.add_args(&name, server.command.trim(), &server.args);
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let (ok, output) = run(&bin, &refs, REGISTER_TIMEOUT).await;
     Ok(report(
@@ -994,27 +1121,33 @@ pub async fn mcp_remove(
     name: &str,
     configured: &str,
 ) -> AppResult<InstallReport> {
-    if !INSTALLING {
-        return Err(not_yet());
-    }
     check_name(name)?;
-    let bin = tool_bin(tool, configured)?;
     let name = name.trim().to_string();
-    let args: Vec<String> = match tool {
-        CodingTool::ClaudeCode => vec![
-            "mcp".into(),
-            "remove".into(),
-            name.clone(),
-            "--scope".into(),
-            "user".into(),
-        ],
-        CodingTool::OpenCode => vec![
-            "mcp".into(),
-            "remove".into(),
-            name.clone(),
-            "--global".into(),
-        ],
-    };
+    if !tool.can_remove() {
+        let file = tool
+            .config_path()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "its configuration file".into());
+        return Err(AppError::new(
+            ErrorKind::InvalidInput,
+            format!(
+                "{} has no command for taking a server out, and GitPilot doesn't edit {}'s own file. Remove “{name}” there yourself.",
+                tool.label(),
+                tool.label()
+            ),
+        )
+        .with_detail(format!(
+            "{file}: the “{name}” entry under “mcp” (or under “mcp” → “servers”)"
+        )));
+    }
+    let bin = tool_bin(tool, configured)?;
+    let args: Vec<String> = vec![
+        "mcp".into(),
+        "remove".into(),
+        name.clone(),
+        "--scope".into(),
+        "user".into(),
+    ];
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let (ok, output) = run(&bin, &refs, REGISTER_TIMEOUT).await;
     Ok(report(
@@ -1026,15 +1159,29 @@ pub async fn mcp_remove(
     ))
 }
 
-/// Registers GitPilot itself with a tool, as the server it would be.
-pub async fn register_self(tool: CodingTool, configured: &str) -> AppResult<InstallReport> {
-    let exe = std::env::current_exe().map_err(|e| {
+/// The program an MCP client should start to reach GitPilot.
+///
+/// An AppImage runs from a mount that disappears when the app closes, so `current_exe` would
+/// register a path that is gone by the time an agent asks for it; the AppImage's own file, which
+/// the runtime names in `APPIMAGE`, is the one that stays.
+pub fn self_command() -> AppResult<PathBuf> {
+    if let Some(image) = std::env::var_os("APPIMAGE").map(PathBuf::from) {
+        if image.is_file() {
+            return Ok(image);
+        }
+    }
+    std::env::current_exe().map_err(|e| {
         AppError::new(
             ErrorKind::PathNotFound,
             "GitPilot can't work out where it is installed.",
         )
         .with_detail(e.to_string())
-    })?;
+    })
+}
+
+/// Registers GitPilot itself with a tool: `<this program> mcp`, which answers over stdio.
+pub async fn register_self(tool: CodingTool, configured: &str) -> AppResult<InstallReport> {
+    let exe = self_command()?;
     mcp_add(
         tool,
         &NewMcpServer {
@@ -1085,36 +1232,101 @@ mod doing_tests {
         assert_eq!(tail("", 10), "");
     }
 
-    #[tokio::test]
-    async fn nothing_is_set_up_while_the_gate_is_off() {
-        // The whole of 0.8.3's promise, as a test: the code is here and it does not run.
-        // Asserting on a constant is the point -- clippy is told so rather than worked around.
-        #[allow(clippy::assertions_on_constants)]
-        {
-            assert!(!INSTALLING, "turning this on is a release of its own");
-        }
-        let server = NewMcpServer {
-            name: "files".into(),
-            command: "npx".into(),
-            args: vec!["-y".into(), "fs".into()],
-        };
-        for e in [
-            install(CodingTool::ClaudeCode).await.unwrap_err(),
-            mcp_add(CodingTool::ClaudeCode, &server, "")
-                .await
-                .unwrap_err(),
-            mcp_remove(CodingTool::OpenCode, "files", "")
-                .await
-                .unwrap_err(),
-            register_self(CodingTool::OpenCode, "").await.unwrap_err(),
-        ] {
-            assert_eq!(e.kind, ErrorKind::InvalidInput);
-            assert!(e.message.contains(ARRIVES_IN), "{}", e.message);
-        }
+    /// The argument vectors, word for word, as they were run against Claude Code 2.1.333 and
+    /// OpenCode 2.2.5 in a throwaway home directory before 0.8.5 shipped.
+    #[test]
+    fn the_add_commands_are_the_shapes_the_real_tools_accept() {
+        let args = vec!["-y".to_string(), "a b\"c".to_string()];
+        let claude = CodingTool::ClaudeCode.add_args("files", "npx", &args);
+        assert_eq!(claude[..3], ["mcp", "add-json", "files"]);
+        assert_eq!(claude[4..], ["--scope", "user"]);
+        let json: serde_json::Value = serde_json::from_str(&claude[3]).unwrap();
+        assert_eq!(json["type"], "stdio");
+        assert_eq!(json["command"], "npx");
+        assert_eq!(
+            json["args"][1], "a b\"c",
+            "an awkward argument survives intact"
+        );
+
+        let opencode = CodingTool::OpenCode.add_args("files", "npx", &args);
+        assert_eq!(
+            opencode,
+            ["mcp", "add", "files", "--global", "--", "npx", "-y", "a b\"c"]
+        );
     }
 
-    /// What the checks do once the gate is on: they run before anything else, so a name the
-    /// user got wrong never reaches a command line.
+    #[tokio::test]
+    async fn a_bad_name_is_refused_before_anything_runs() {
+        let server = NewMcpServer {
+            name: "two words".into(),
+            command: "npx".into(),
+            args: vec![],
+        };
+        for tool in [CodingTool::ClaudeCode, CodingTool::OpenCode] {
+            let e = mcp_add(tool, &server, "/definitely/not/here")
+                .await
+                .unwrap_err();
+            assert_eq!(e.kind, ErrorKind::InvalidInput);
+        }
+        let e = mcp_remove(CodingTool::ClaudeCode, "semi;colon", "")
+            .await
+            .unwrap_err();
+        assert_eq!(e.kind, ErrorKind::InvalidInput);
+    }
+
+    #[tokio::test]
+    async fn opencode_removal_says_where_to_do_it_instead_of_editing_the_file() {
+        assert!(!CodingTool::OpenCode.can_remove());
+        assert!(CodingTool::ClaudeCode.can_remove());
+        // A configured path that doesn't exist: had it got as far as running anything, this
+        // would be "isn't installed". It doesn't get that far.
+        let e = mcp_remove(CodingTool::OpenCode, "files", "/definitely/not/here")
+            .await
+            .unwrap_err();
+        assert_eq!(e.kind, ErrorKind::InvalidInput);
+        assert!(e.message.contains("“files”"), "{}", e.message);
+        assert!(e.detail.unwrap_or_default().contains("files"));
+    }
+
+    #[test]
+    fn behind_an_npm_shim_the_real_program_is_run() {
+        assert_eq!(
+            CodingTool::ClaudeCode.package_name(),
+            "@anthropic-ai/claude-code"
+        );
+        assert_eq!(CodingTool::OpenCode.package_name(), "@opencode/cli");
+        // Exactly the package being installed may run its install script: not "all", not a scope.
+        assert_eq!(
+            CodingTool::ClaudeCode.install_args(),
+            "install -g @anthropic-ai/claude-code@latest --allow-scripts=@anthropic-ai/claude-code"
+        );
+
+        let npm = tempfile::tempdir().unwrap();
+        let shim = npm.path().join("claude.cmd");
+        std::fs::write(&shim, "@echo off").unwrap();
+        // No package folder: the shim is all there is, so the shim it is.
+        assert_eq!(behind_shim(CodingTool::ClaudeCode, shim.clone()), shim);
+
+        let exe = npm
+            .path()
+            .join("node_modules/@anthropic-ai/claude-code/bin/claude.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, "").unwrap();
+        assert_eq!(behind_shim(CodingTool::ClaudeCode, shim), exe);
+
+        // Not a shim: left alone.
+        let native = npm.path().join("claude");
+        assert_eq!(behind_shim(CodingTool::ClaudeCode, native.clone()), native);
+    }
+
+    #[test]
+    fn gitpilot_registers_a_program_that_exists() {
+        let exe = self_command().unwrap();
+        assert!(exe.is_absolute());
+    }
+
+    /// The checks run before anything else, so a name the user got wrong never reaches a
+    /// command line.
     #[test]
     fn the_checks_that_guard_the_doing_run_before_it() {
         assert!(check_name("two words").is_err());

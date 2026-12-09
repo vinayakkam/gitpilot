@@ -16,15 +16,7 @@ mcpTools: Array<PlanStep>,
  */
 serverName: string, 
 /**
- * Whether the buttons do anything yet. False until 0.8.5.
- */
-installing: boolean, 
-/**
  * This is Windows, where GitPilot can install Node.js itself. Asked of the build rather
  * than of the webview's user agent, which is a string a page can be lied to about.
  */
-windows: boolean, 
-/**
- * The release that turns the plan into a feature.
- */
-arrivesIn: string, };
+windows: boolean, };

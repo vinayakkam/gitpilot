@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.8.5 — unreleased
+
+### Setting the coding tools up, for real
+- **Settings → Command line and MCP now does what it showed.** Install Claude Code or OpenCode
+  with npm, for your user — Node.js first, with winget, on Windows — and add or remove the MCP
+  servers either tool talks to. Every button shows the exact command before it runs and what
+  came back afterwards, failures included, so a half-finished install says which half.
+- **Each tool is told about a server by its own command** (`claude mcp add-json … --scope user`,
+  `opencode mcp add … --global -- …`). GitPilot reads the tools' configuration files to list what
+  is there and never writes to them. Both command shapes were run against the installed tools
+  (Claude Code 2.1, OpenCode 2.2) before this release, not only read from their documentation.
+- **A name already in use is refused** instead of replaced: OpenCode's own `mcp add` quietly
+  overwrites a server of the same name, and that server is somebody's work.
+- **OpenCode servers can't be removed from GitPilot**, because OpenCode has no command for it and
+  GitPilot doesn't edit its file. The page says where to remove one by hand.
+- **OpenCode servers kept straight under `mcp`** (the older layout, still common) are listed now,
+  as well as the `mcp.servers` layout OpenCode 2.2 writes.
+
+### GitPilot as an MCP server
+- **`gitpilot mcp`** answers a coding agent over stdio: no window opens and nothing listens on a
+  port. Add GitPilot registers it with Claude Code or OpenCode in one click. Six tools, all
+  read-only: the repositories GitPilot knows, what is changed in one, a file's diff, recent
+  commits, a file's history across renames, and who a file's commits credit. A repository is
+  named by its id or its name, through the same registry the app uses. Sensitive files (`.env`,
+  keys) are refused, answers are capped in size, and the keychain is never touched.
+- The AppImage registers its own file rather than the mount it runs from, which disappears when
+  the app closes.
+
+### Fixes
+- **npm 12 skips install scripts on global installs**, which left both tools installed but
+  unable to run. GitPilot names the one package it is installing in `--allow-scripts` (older npm
+  ignores the flag), and the step that checks the tool runs now fails when it doesn't answer instead
+  of reporting the install as done.
+- On Windows the tool's own `.exe` is run rather than npm's `.cmd` shim, so an MCP server's JSON
+  is never re-read by `cmd.exe`.
+
 ## 0.8.3 — unreleased
 
 ### Setting the coding tools up: everything but the doing

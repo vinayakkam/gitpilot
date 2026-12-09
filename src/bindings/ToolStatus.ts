@@ -32,6 +32,10 @@ configExists: boolean, servers: Array<McpServer>,
  */
 hasGitpilot: boolean, 
 /**
+ * The tool has its own command for taking a server out again (OpenCode doesn't).
+ */
+canRemove: boolean, 
+/**
  * What installing it, and registering GitPilot with it, would do.
  */
 plan: Array<PlanStep>, };
