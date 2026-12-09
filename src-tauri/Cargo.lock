@@ -1621,10 +1621,11 @@ dependencies = [
 
 [[package]]
 name = "gitpilot"
-version = "0.8.3"
+version = "0.8.5"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
+ "dirs",
  "hmac",
  "ignore",
  "keyring",

@@ -152,7 +152,7 @@ export const api = {
   /** Commits on this branch whose message credits an agent, and what each would become. */
   /** Where the gitpilot command and the MCP registrations stand, and what installing them would touch. */
   extendStatus: () => invoke<ExtendStatus>("extend_status"),
-  /** What setting one MCP server up would do, step by step. Shows; doesn't do (0.8.5 does). */
+  /** What setting one MCP server up will do, step by step, before anything runs. */
   extendPlan: (tool: CodingTool, server: NewMcpServer) => invoke<PlanStep[]>("extend_plan", { tool, server }),
   /** Installs a coding tool, bringing Node.js with it on Windows when npm is missing. */
   extendInstall: (tool: CodingTool) => invoke<InstallReport[]>("extend_install", { tool }),

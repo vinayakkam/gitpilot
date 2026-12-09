@@ -34,6 +34,8 @@ React UI ──invoke()──▶ Tauri commands (src-tauri/src/commands/*) ─�
                                                                       ├─ editors.rs  (code editors, terminal here)
                                                                       ├─ cli.rs      (terminal launch, version probe for CLIs)
                                                                       ├─ claude_code.rs / opencode.rs (coding assistants)
+                                                                      ├─ extend.rs   (installing the tools, their MCP servers)
+                                                                      ├─ mcp.rs      (`gitpilot mcp`: GitPilot as a read-only MCP server)
                                                                       ├─ signing_keys.rs (SSH/GPG keys that can sign)
                                                                       ├─ watch.rs    (auto-refresh file watcher)
                                                                       ├─ remote/     (remote control: crypto, relay, dispatch, guard, approval, control)
@@ -217,7 +219,10 @@ editors/merge tool, tips, large-repo speed, accessibility) are unit/integration-
 DEVELOPMENT.md for what still needs a real run. 0.7.x (remote control from a phone) was paired and
 used from a real phone; 0.8.0 (asking before risky commands, control between computers, Files, the
 per-file timeline, Antigravity) is unit/integration/component-tested but has not been run in
-the real app or against real hardware — see Known issues #17.
+the real app or against real hardware — see Known issues #17. 0.8.5 (installing the coding tools,
+their MCP servers, `gitpilot mcp`): command shapes, installs and the MCP handshake were run against
+the real tools on Linux in throwaway homes and npm prefixes; not clicked through in the app, and
+nothing of it run on Windows — see Known issues #22.
 
 Environment notes: `cargo test`/`cargo clippy` rebuild `target/debug/gitpilot` in dev-server mode (it
 loads http://localhost:1420), so for manual runs use `npm run tauri dev` or a `tauri build` output.
@@ -308,14 +313,8 @@ Key decisions:
   only one of those deserves a red box. `credit_scan` / `credit_strip` take agent credit lines back
   out of commit messages through `rebase_interactive`, so the backup ref and every safety check are
   the ones Edit commits already uses; `Signed-off-by` is never a credit.
-- `src-tauri/src/extend.rs` sets up the coding tools and their MCP servers, **and is switched
-  off**. `INSTALLING: bool = false` gates every function that changes the machine; each returns
-  `not_yet()` ("arrives in 0.8.5") while it is false, `status()` reports it as `installing`, and
-  the Settings page hides every button and shows the plan instead. Turning the feature on is
-  that one constant plus a changelog entry — there is no second implementation waiting
-  anywhere, which is the point of merging it switched off rather than leaving it on a branch.
-  **To finish 0.8.5:** set `INSTALLING = true`, then verify the four things no test can
-  (below), then write the release notes.
+- `src-tauri/src/extend.rs` sets up the coding tools and their MCP servers (switched on in 0.8.5;
+  0.8.3 shipped it behind a constant that has since been removed).
   Four rules hold the module together and should survive:
   1. A package manager with a fixed argument vector (`npm install -g <pkg>`, `winget install
      --id OpenJS.NodeJS.LTS`), never a script downloaded and piped into a shell, and never a
@@ -333,10 +332,28 @@ Key decisions:
      failures included — so a half-finished install says which half and can be finished by hand.
   Node.js is installed with winget on **Windows only**: elsewhere GitPilot says what to install
   rather than reaching for sudo. A desktop Git client does not install system packages.
-  **Unverified, and only a real machine can settle it** (Known issues #22): the winget package
-  id on a clean Windows, the npm package names (`@anthropic-ai/claude-code@latest`,
-  `@opencode/cli`), both `mcp add` command shapes against the installed tools rather than their
-  documentation, and one end-to-end install on a machine with neither tool and no Node.
+  Found by running the real tools (0.8.5), and easy to undo by accident:
+  - npm 12 skips install scripts on `install -g`; both packages need theirs to place their real
+    binary. `install -g <pkg> --allow-scripts=<that package>` -- only that package. npm 10/11 ignore
+    the flag. `version_of` requires a zero exit, and the run check asks the copy in `npm prefix -g`.
+  - OpenCode 2.2 has `mcp add` and **no `mcp remove`**; `can_remove()` is false and the page says
+    where to remove by hand. Its `mcp add` silently overwrites a same-named server, so `mcp_add`
+    refuses a name `servers_of` already lists (for both tools).
+  - OpenCode configs exist in two layouts: `mcp.servers.<name>` (what 2.2's `mcp add` writes) and
+    `mcp.<name>` (1.x, docs, real users' files). `servers_in` reads both.
+  - On Windows a `.cmd` npm shim is bypassed for the package's own `bin/<tool>.exe`
+    (`behind_shim`), so JSON arguments never pass through `cmd.exe`.
+  **Still unverified** (Known issues #22): winget's `OpenJS.NodeJS.LTS` on a clean Windows, and
+  any of this on Windows at all.
+- `gitpilot mcp` (`src-tauri/src/mcp.rs`, dispatched in `main.rs` before Tauri starts): newline-
+  delimited JSON-RPC on stdio, the `initialize` handshake (2024-11-05 .. 2025-11-25; 2026-revision
+  clients probe `server/discover`, get -32601 and fall back). Tools are `extend::MCP_TOOLS`, all
+  read-only, repo by registry id or name. It opens the app's own registry and settings via
+  `dirs::{data,config}_dir()/<identifier>` -- the same rule Tauri uses -- builds its `Git` without
+  the GitHub token (no keychain access from an agent's process) and `non_interactive()`, refuses
+  `ai::is_sensitive` files, caps answers at 48 KiB. Tool failures are results with `isError`, not
+  JSON-RPC errors, so the agent can read them. `register_self` registers `$APPIMAGE` when set,
+  else `current_exe`. Verified with the real Claude Code (`claude mcp list` → Connected).
 - The sidebar's sections come from `arrangeSections` (`components/layout/Sidebar.tsx`) over
   `settings.sidebar`: a section nobody arranged keeps its default place rather than being flung to
   the end, and the section currently open is never hidden out from under the user.

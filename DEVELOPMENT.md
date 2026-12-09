@@ -4,13 +4,18 @@
 
 - **Phase:** 6 — reliability and refinement (implemented on Linux and Windows; Windows verified by the user)
 - **Overall:** core Git workflow, branches, remotes, sync, AI provider integration, Claude Code integration and settings are implemented and verified on Linux against real repositories. Linux packages (deb, AppImage) build and launch.
-- **Current working area:** 0.8.3 (session 18) — the setting-up feature merged but gated off
-  (`extend::INSTALLING`), the page saying it arrives in 0.8.5, small fixes and seven more
-  integration tests. 0.8.5 is then one constant plus the four checks only a real machine can do
-  (CLAUDE.md, Known issues #22). Before that: 0.8.5's work (session 18) — installing Claude Code and OpenCode from inside GitPilot, Node.js first on Windows, and MCP servers added and removed for real through each tool's own command. Before that: 0.8.2 (session 18) — Graph removed at the user's word, the Command line and MCP page reframed around the user's own tools (still read-only; 0.8.5 writes), pre-releases with upgrade and downgrade. Before that: 0.8.1 — Files bug fixes, a Graph that is actually a tree, the per-file timeline redrawn, an agent-credit remover, a customizable sidebar, and the framework for 0.8.5's command line and MCP installer (session 17). Before that: 0.8.0 — after the first pass was reviewed: per-device switches, a Graph that is a tree, an attribution check, earlier versions, editor detection, file icons and token burner mode (session 16), on branch `fix/0.8.0-polish`
+- **Current working area:** 0.8.5 (session 19, branch `release/0.8.5`) — the setting-up feature switched on
+  (the gate removed, not just flipped), `gitpilot mcp` built so "Add GitPilot" registers something real, and four
+  things found by running the real tools fixed: npm 12 skipping install scripts, OpenCode's missing `mcp remove`
+  and silent overwrite, OpenCode's older config layout, and the `.cmd` shim on Windows. Before that: 0.8.3
+  (session 18) — the setting-up feature merged but gated off.
 - **Most recently completed:** v0.8.2 (session 18) — Graph removed; the Command line and MCP framework reframed around installing Claude Code, OpenCode and the user's MCP servers (still read-only, 0.8.5 does the writing); pre-releases with upgrade and downgrade. Before that: v0.8.1 (session 17) — “Who wrote it” answering instead of failing on files blame can't speak for, a new tree layout for Graph (nested wedges, so limbs cannot cross), the file timeline rebuilt as a timeline, Remove agent credits, Settings → Appearance arranging the sidebar, and a read-only Command line and MCP page for 0.8.5. Before that: v0.8.0 (session 16) — remote control that asks before it changes anything (per-command permissions, a 30 s wait, rate limits, an activity log, a written threat model), remote control between two computers, a file explorer with Open in editor, every file's evolution across commits, a zoomable commit graph, and Antigravity detection. Before that: v0.7.3 (session 15d) — a faster repository list and a redesigned phone app. Before that: v0.7.2 (session 15) — the phone app's endless refresh loop (a new Relay was built every time the computer's name was recorded, resetting and refetching for ever), taps dropped during a background refresh, and Forget on the phone now unpairing it on the computer too. Before that: v0.7.1 (session 15) — pairing that survives a restart (channel derived from the key), several computers in one phone app, a green dot for whether GitPilot is running, and a roomier, self-refreshing phone UI. Before that: v0.7.0 (session 15) — remote control from a paired phone: sealed envelopes over a relay the user owns, QR pairing with no account or token, nine allowed commands onto the app's own functions, Settings → Remote control, and an installable phone app at olittechnologies.co.in/remote/. **Paired and driven from a real phone by the user.** Before that: v0.6.1 (session 14) — fun mode rebuilt: animated, themed scenes that wait for the real result and play a failure (rope snaps, car rolls back and the pusher falls, dog trips, stamp smudges FAILED); heavy push car; thrown ball with a dog that runs. Before that: v0.6.0 (session 13, released) — pull request line comments, suggested changes, replies, ready for review, reviewers, labels, re-run failed checks; background fetch password notice and desktop notifications; small UI overhaul; fun mode. Before that: v0.5.1 (session 12, not released) — auto-fetch every minute by default (15 s and 30 s options), pull request check/review notices, line comments on the PR diff, all PR comments (paged), File or folder in advanced search, one Recover list with backups, focus back after dialogs, keyboard tests. Before that: v0.5.0 (session 11, merged to main as PR #5) — Arch in-app updates through pacman, pull request review + merge, issues, GitHub sign-in for HTTPS git, Recover (reflog), history content search, auto-fetch, editors/terminal/merge tool, beginner tips, large-repo speed, accessibility pass. Before that: v0.4.5 (session 10) — multiple windows, worktrees, submodules, Git LFS, commit signing + Verified, OpenCode in the Assistant; checks gate the installer builds. Before that: v0.4.2 (session 9, released as `v0.4.2`) — GitHub sign-in, clone from your repository list, pull requests (list with checks, create, check out), AI explain, AI pull request descriptions, AI conflict help. Before that: v0.4.0 — Batches A–C: everyday Git (amend, undo, tags, stash selected files, discard hunks/lines, auto-refresh), understanding code (blame, commit graph, compare any refs, image previews), conflicts and history (conflict resolver, edit commits, reset with backups) (session 8). Before that: v0.3.1 — readable update notes, Add to .gitignore (session 7)
 - **Windows:** verified by the user on a real Windows machine (2026-10-21, all features working); this environment still can't build for Windows
-- **Immediate next task:** 0.9.0 should drop the 0.8.0 and 0.8.1 pictures from the website's GitPilot page (the user asked for that then, not before). Then 0.8.5: the writing half of `extend.rs` — installing the tools with npm and registering MCP servers through each tool's own `mcp add` — on the shapes already there. 0.8.2 has not been clicked through in the running app (Known issues #17 and #20). Then 0.8.5: the writing half of `extend.rs` — the `gitpilot` launcher and the MCP registration — on the shapes already there. After 0.8.0 was released, update the PKGBUILD checksum from the released .deb, and do the hands-on checks only the user can do (Known issues #15 and #17: a real phone against the new switches, two real computers paired, the relay restarted overnight, Files/Graph/Who wrote it opened in the real app).
+- **Immediate next task:** run 0.8.5 on Windows (Known issues #22): Settings → Command line and MCP on a machine
+  without Node, Install it (winget, then npm), Add GitPilot, and an agent asking `list_repositories`. Then click
+  0.8.5 through on Linux in the running app (Install it, Add a server, Add GitPilot, the OpenCode removal note).
+  Still open from before: drop the 0.8.0 and 0.8.1 pictures from the website's GitPilot page in 0.9.0, and the
+  hands-on checks in Known issues #15, #17 and #20.
 
 ## Feature tracker
 
@@ -90,10 +95,36 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
 - [x] The file timeline redrawn, 0.8.1: a spine with a mark per commit, grouped by period, author initials, a change bar scaled to the biggest change in the list, and a draggable split with the diff (`HSplitter`/`usePanelHeight`)
 - [x] A comfortable file explorer, 0.8.1: roomier rows, softer indent guides, Home/End and left-arrow-to-parent, Collapse every folder, a count, crumbs instead of a long path, Who wrote it and Copy name on the menu, and a filter that drops folders with no match inside (4 more component tests)
 - [x] Arranging the sidebar, 0.8.1: `settings.sidebar` (order, hidden, showGroups, showCounts) and `arrangeSections`, which keeps a section nobody arranged in its default place and never hides the one you are looking at (6 unit + 1 component test). Settings -> Appearance
-- [~] Command line and MCP, 0.8.1 framework for 0.8.5: `src-tauri/src/extend.rs` works out where a `gitpilot` launcher would go, whether that directory is on PATH, where Claude Code and OpenCode keep their MCP servers and whether those tools are installed, and returns it as a plan of steps the Settings page shows. **It only reads; nothing is installed.** 4 unit tests, one of which checks the planned MCP tools are all read-only
+- [~] Command line and MCP, 0.8.5: Install it (npm, `--allow-scripts` for the one package; winget for Node.js on Windows), add/remove MCP servers through each tool's own command, Add GitPilot. Command shapes, both installs and the run check were run against the real tools on Linux in throwaway homes/prefixes; unit + component tested. **Not run on Windows; not clicked through in the app**
+- [~] GitPilot as an MCP server, 0.8.5: `gitpilot mcp` (`mcp.rs`), six read-only tools over stdio. 4 unit + 4 integration tests on a real registry and repository; the built binary registered with the real Claude Code and reported Connected by `claude mcp list`. OpenCode 2.2.5's `mcp list` is broken, so its side was checked only as far as `opencode debug config` reading the entry
 - [~] Documentation and release preparation (README, CLAUDE.md, INSTALL.md, CHANGELOG, this file; CI builds installers and releases on tags; update packages are signed, installers are not — no code-signing certificate)
 
 ## Work log
+
+### Session 19 — 2026-12-09 (v0.8.5, branch `release/0.8.5`)
+
+- User: start 0.8.5, don't mess it up, no co-author or contributor lines.
+- **Read before flipping.** "Add GitPilot" registered `<gitpilot> mcp`, and the binary had no `mcp` mode: it would
+  have opened the app window inside the agent. Asked the user; they chose to build the server in 0.8.5.
+- **Every assumption run against the real tools**, in a throwaway `HOME` (and `XDG_*`) so the user's own config was
+  never touched: `claude mcp add-json … --scope user` and `claude mcp remove … --scope user` work as written;
+  `opencode mcp add NAME --global -- cmd args` works but silently overwrites; `opencode mcp remove` does not exist;
+  `@opencode/cli` is the current OpenCode (2.x; `opencode-ai` is the stale 1.x, same maintainer).
+- **npm 12 skips install scripts on `install -g`.** GitPilot's exact command left a `claude` that only printed
+  "native binary not installed", and OpenCode the same — and the run check passed anyway, because it only looked for
+  the file and `version_of` ignored the exit code. Fixed all three; both installs then verified in a throwaway
+  prefix (`2.1.337 (Claude Code)`, `opencode v2.5.0`); npm 10 and 11 accept the flag.
+- **The user's own OpenCode config** keeps its servers flat under `mcp` (1.x layout), so the page would have listed
+  none of them and the duplicate check would have missed them. `servers_in` reads both layouts.
+- **`gitpilot mcp`** (`mcp.rs`): checked the 2026-07-28 MCP revision first — its clients probe `server/discover` and
+  fall back to `initialize`, so the 2025-era handshake serves both. Verified with the built binary over a pipe and
+  with the real Claude Code (`claude mcp list` → Connected).
+- The `INSTALLING` gate was removed rather than set to true (no dead branches); `ExtendStatus` lost `installing` and
+  `arrivesIn`, `ToolStatus` gained `canRemove`.
+- Environment: `node_modules` and `target/` were absent (fresh checkout state); `npm ci` and `cargo fetch` were
+  needed, and rustfmt was installed with rustup.
+- Verified: cargo fmt, clippy `-D warnings`, 360 Rust unit + 86 integration (4 new in `tests/mcp_server.rs`), typecheck,
+  lint, 252 frontend tests, `npm run build`. Nothing committed by this session's checks; branch `release/0.8.5`.
 
 ### Session 18 — 2026-12-08 (v0.8.2)
 
@@ -512,19 +543,14 @@ clicked through on a desktop.
 
 21. **The credit remover reads what is written, same as the check does** (session 17): it finds a credit line by its shape -- a trailer whose value names a known agent, or a line that both names one and says it generated the commit. An agent that signs itself some other way is not found, and a commit whose whole message is the credit is deliberately left alone rather than emptied. It cannot rewrite across a merge, because `rebase_interactive` cannot.
 
-22. **The installing half is merged and switched off** (session 18): `extend::INSTALLING` is `false`, every
-function that would change the machine refuses with "arrives in 0.8.5", and a test holds it to that. Turning it on
-is one line. What is unverified is everything
-that needs a machine without the tools on it: no install has been run end to end from GitPilot, winget has not been
-asked for Node.js, and the two `mcp add` command shapes come from each tool's current documentation rather than from
-having been run. The package names (`@anthropic-ai/claude-code`, `@opencode/cli`) are likewise documentation. All of
-it is unit-tested for the parts that don't need the network — where npm and a freshly installed binary are looked
-for, that a bad name is refused before anything runs, that a missing tool is an error rather than a crash — and the
-UI is tested against a mocked backend. **Previously:** `extend.rs` only read. It now does
-read Claude Code's and OpenCode's own configuration files to list the MCP servers each has (and whether GitPilot is
-among them), so 0.8.5 inherits that parsing rather than writing a second copy of it. What is unverified is the writing
-half's assumptions: the npm package names (`@anthropic-ai/claude-code`, `@opencode/cli`) and the two `mcp add` command
-shapes come from each tool's current documentation, and no install or registration has been run from GitPilot.
+22. **0.8.5's setting-up, what has not been run** (session 19): nothing of it on Windows — winget's
+`OpenJS.NodeJS.LTS` on a clean machine, finding npm after winget installs it, the `.cmd`-shim bypass, and `gitpilot
+mcp` started by a GUI-subsystem `.exe` with piped stdio. On Linux the command shapes, both installs and the MCP
+handshake were run against the real tools, but the Settings page has not been clicked through in the running app.
+OpenCode's side of `gitpilot mcp` is unconfirmed: OpenCode 2.2.5's own `mcp list` crashes against its background
+service and prints "No MCP servers configured" with `--standalone` for every layout tried, so only `opencode debug
+config` reading the entry was seen. The AddServer box splits the command on whitespace, so an argument containing a
+space can't be typed there.
 23. **Pre-releases have not been exercised against a real pre-release** (session 18): `newer_than` and `newest_of` are
 unit-tested, including a beta against the release it leads to, but no pre-release has ever been published for GitPilot,
 so the switch has not seen a live one.

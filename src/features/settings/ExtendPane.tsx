@@ -69,18 +69,7 @@ function Done({ steps }: { steps: InstallReport[] }) {
 }
 
 /** One coding tool: whether it is here, what it knows about, and the buttons that change that. */
-function Tool({
-  tool,
-  serverName,
-  onChanged,
-  live,
-}: {
-  tool: ToolStatus;
-  serverName: string;
-  onChanged: () => void;
-  /** Whether the buttons do anything yet. Off until 0.8.5. */
-  live: boolean;
-}) {
+function Tool({ tool, serverName, onChanged }: { tool: ToolStatus; serverName: string; onChanged: () => void }) {
   const { notify } = useStore();
   const [busy, setBusy] = useState<"install" | "register" | string | null>(null);
   const [steps, setSteps] = useState<InstallReport[]>([]);
@@ -128,7 +117,7 @@ function Tool({
         <Button size="sm" variant="ghost" onClick={() => void openLink(tool.docs)}>
           Its own instructions
         </Button>
-        {live && !tool.installed && (
+        {!tool.installed && (
           <Button
             size="sm"
             icon={<Download size={14} />}
@@ -139,7 +128,7 @@ function Tool({
             Install it
           </Button>
         )}
-        {live && tool.installed && !tool.hasGitpilot && (
+        {tool.installed && !tool.hasGitpilot && (
           <Button
             size="sm"
             icon={<Plus size={14} />}
@@ -180,14 +169,14 @@ function Tool({
                 <code className="min-w-0 flex-1 truncate font-mono text-xs text-faint" title={s.command}>
                   {s.command || s.kind}
                 </code>
-                {live && (
-                <IconButton
-                  label={`Take ${s.name} out of ${tool.label}`}
-                  icon={<Trash2 size={13} />}
-                  size="sm"
-                  disabled={busy !== null}
-                  onClick={() => void run(s.name, () => api.extendMcpRemove(tool.tool, s.name))}
-                />
+                {tool.canRemove && (
+                  <IconButton
+                    label={`Take ${s.name} out of ${tool.label}`}
+                    icon={<Trash2 size={13} />}
+                    size="sm"
+                    disabled={busy !== null}
+                    onClick={() => void run(s.name, () => api.extendMcpRemove(tool.tool, s.name))}
+                  />
                 )}
               </li>
             ))}
@@ -197,6 +186,12 @@ function Tool({
           <p className="mt-1 text-sm text-faint">
             Read from <code className="font-mono text-xs">{tool.config}</code>
             {tool.configExists ? "" : " (not there yet)"}
+          </p>
+        )}
+        {!tool.canRemove && tool.servers.length > 0 && (
+          <p className="mt-1 text-sm text-muted">
+            {tool.label} has no command for taking a server out, and GitPilot doesn’t edit its file. To remove one,
+            delete its entry under “mcp” in that file.
           </p>
         )}
       </div>
@@ -209,7 +204,7 @@ function Tool({
 
       {error && <ErrorNotice error={error} compact />}
       <Done steps={steps} />
-      {steps.length === 0 && <Plan steps={tool.plan} label="What GitPilot would do" />}
+      {steps.length === 0 && <Plan steps={tool.plan} label="What GitPilot will do" />}
     </div>
   );
 }
@@ -221,7 +216,7 @@ function Tool({
  * first, and what finally runs is the tool's own `mcp add`, never GitPilot rewriting a file
  * that belongs to somebody else's program.
  */
-function AddServer({ tools, onChanged, live }: { tools: ToolStatus[]; onChanged: () => void; live: boolean }) {
+function AddServer({ tools, onChanged }: { tools: ToolStatus[]; onChanged: () => void }) {
   const { notify } = useStore();
   const [tool, setTool] = useState<CodingTool>("claudeCode");
   const [name, setName] = useState("");
@@ -304,17 +299,15 @@ function AddServer({ tools, onChanged, live }: { tools: ToolStatus[]; onChanged:
         <Button size="sm" variant="ghost" onClick={preview} disabled={!ready || busy}>
           Show the command
         </Button>
-        {live && (
-          <Button size="sm" icon={<Plus size={14} />} onClick={() => void add()} loading={busy} disabled={!ready || !chosen?.installed}>
-            Add it
-          </Button>
-        )}
+        <Button size="sm" icon={<Plus size={14} />} onClick={() => void add()} loading={busy} disabled={!ready || !chosen?.installed}>
+          Add it
+        </Button>
       </div>
-      {live && chosen && !chosen.installed && (
+      {chosen && !chosen.installed && (
         <p className="text-sm text-muted">{chosen.label} has to be installed before it can be told about a server.</p>
       )}
       {error && <ErrorNotice error={error} compact />}
-      {steps && <Plan steps={steps} label="What GitPilot would run" />}
+      {steps && <Plan steps={steps} label="What GitPilot will run" />}
       {done && <Done steps={[done]} />}
     </div>
   );
@@ -342,17 +335,6 @@ export function ExtendPane() {
         description="The coding tools on this machine, the MCP servers they talk to, and GitPilot as one of them."
       />
 
-      {!s.installing && (
-        <div className="rounded border border-warning-border bg-warning-soft p-3">
-          <p className="text-base">
-            <strong>Arriving in {s.arrivesIn}.</strong> Nothing here installs or writes anything yet, and this page
-            changes nothing on your machine. What it shows is real: GitPilot has looked at this computer to work out
-            what each step would do — which tools are here, where their MCP servers are kept, and the exact command it
-            will run — so you can see all of it before any of it happens.
-          </p>
-        </div>
-      )}
-
       {!s.npm && (
         <p className="text-base text-muted">
           npm isn’t here, and that is how GitPilot will install these tools.{" "}
@@ -365,7 +347,7 @@ export function ExtendPane() {
       <Group title="The coding tools">
         <div className="flex flex-col gap-3">
           {s.tools.map((t) => (
-            <Tool key={t.tool} tool={t} serverName={s.serverName} onChanged={reload} live={s.installing} />
+            <Tool key={t.tool} tool={t} serverName={s.serverName} onChanged={reload} />
           ))}
         </div>
       </Group>
@@ -374,12 +356,12 @@ export function ExtendPane() {
         title="Add a server"
         description="Say what starts it and GitPilot tells the tool, through that tool’s own MCP command rather than by editing its configuration file."
       >
-        <AddServer tools={s.tools} onChanged={reload} live={s.installing} />
+        <AddServer tools={s.tools} onChanged={reload} />
       </Group>
 
       <Group
         title={`GitPilot as an MCP server (“${s.serverName}”)`}
-        description="So a coding agent can ask GitPilot about a repository instead of shelling out to git and parsing the output. Every tool it offers only reads."
+        description="So a coding agent can ask GitPilot about a repository instead of shelling out to git and parsing the output. The tool starts GitPilot with “mcp” and talks to it over stdio — no window opens and nothing listens on a port. Every tool it offers only reads."
       >
         <Plan steps={s.mcpTools} label="What an agent can ask for" />
       </Group>

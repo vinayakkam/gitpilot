@@ -18,9 +18,7 @@ vi.mock("@/store/AppStore", () => ({ useStore: () => ({ notify }) }));
 
 const status: ExtendStatus = {
   npm: "/usr/bin/npm",
-  installing: true,
   windows: false,
-  arrivesIn: "0.8.5",
   serverName: "gitpilot",
   mcpTools: [{ what: "The last commits on a branch.", where: "gitpilot.recent_commits", editsExisting: false }],
   tools: [
@@ -36,6 +34,7 @@ const status: ExtendStatus = {
       configExists: true,
       servers: [{ name: "files", command: "npx -y fs .", kind: "stdio", isGitpilot: false }],
       hasGitpilot: false,
+      canRemove: true,
       plan: [{ what: "Offer GitPilot to Claude Code as an MCP server", where: "claude mcp add-json gitpilot", editsExisting: false }],
     },
     {
@@ -50,6 +49,7 @@ const status: ExtendStatus = {
       configExists: false,
       servers: [],
       hasGitpilot: false,
+      canRemove: false,
       plan: [{ what: "Install OpenCode for your user, with npm", where: "npm install -g @opencode/cli", editsExisting: false }],
     },
   ],
@@ -145,19 +145,21 @@ test("no accessibility violations", async () => {
   await expectNoAxeViolations(container);
 });
 
-test("while it is switched off the page says when it arrives and offers no buttons", async () => {
-  api.extendStatus.mockResolvedValue({ ...status, installing: false });
-  render(<ExtendPane />);
-  expect(await screen.findByText(/Arriving in 0\.8\.5/)).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /Install it/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: /Add GitPilot/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: /Add it/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: /Take files out/ })).toBeNull();
-  // What it does show is the plan: the commands, before anything runs them.
-  expect(screen.getAllByText("What GitPilot would do").length).toBe(2);
-});
-
-test("with it switched on, the buttons are there", async () => {
+test("every button is there, with the plan shown beside it", async () => {
   render(<ExtendPane />);
   expect(await screen.findByRole("button", { name: /Install it/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Add GitPilot/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Add it/ })).toBeTruthy();
+  expect(screen.getAllByText("What GitPilot will do").length).toBe(2);
+});
+
+test("a tool with no command for removing a server offers no bin, and says where to do it", async () => {
+  const opencode = { ...status.tools[1]!, installed: true, servers: [{ name: "play", command: "npx @playwright/mcp", kind: "local", isGitpilot: false }] };
+  api.extendStatus.mockResolvedValue({ ...status, tools: [status.tools[0]!, opencode] });
+  render(<ExtendPane />);
+  expect(await screen.findByText("play")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Take play out of OpenCode/ })).toBeNull();
+  expect(screen.getByText(/has no command for taking a server out/)).toBeTruthy();
+  // Claude Code has one, so its server keeps its bin.
+  expect(screen.getByRole("button", { name: /Take files out of Claude Code/ })).toBeTruthy();
 });
