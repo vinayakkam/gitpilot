@@ -126,7 +126,9 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
   harness in the session scratchpad and not committed (`df01dac`); tag `v0.8.5`; `build-installers.yml` run
   48349173147 passed every job — **including the Rust tests on the Windows runner**, `tests/mcp_server.rs` among them —
   and published five installers and `latest.json` (all seven platform keys). Notes with pictures put on the release by
-  hand, as before. Website's GitPilot page updated for 0.8.5 in `vinayakkam/OLIT.github.io`.
+  hand, as before. Website's GitPilot page for 0.8.5 ("New in 0.8.5" gallery, the superseded 0.8.1 groundwork shot
+  removed, cached release JSON) is committed as `1ec9903` in a clone at `~/OLIT.github.io` and **not pushed**: the
+  `kashish1809` account has read-only access to `vinayakkam/OLIT.github.io`, so the owner pushes it.
 
 ### Session 18 — 2026-12-08 (v0.8.2)
 
