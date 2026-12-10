@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.8.6-1 — 2026-12-10 (pre-release)
+
+The first fixes from using `gitpilot mcp` from a real coding agent. A pre-release: it is never
+offered as an in-app update unless Settings → Updates → pre-releases is on, and then as a download.
+The simpler, beginner-friendly setup page planned for 0.8.6 is not in this one yet.
+
+### Who wrote it
+- **A commit that talks about an agent is no longer credited to it.** Agent credit came from the
+  product's name anywhere in the message, so "install Claude Code" or "fix the Copilot parser"
+  made a person's commit an agent's. Now only credit lines count (`Co-authored-by:`,
+  `Generated with …`), as well as the author's name and address. Repositories that write about
+  these tools — GitPilot's own among them — read correctly again, in Files → Who wrote it and in
+  the MCP server's `file_credits`.
+- **A path that isn't there says so** ("No such file") instead of "Not committed yet", so a typo
+  no longer looks like a brand-new file.
+
+### GitPilot as an MCP server
+- **One rule for every tool that takes a file:** `file_timeline` and `file_credits` now refuse
+  sensitive files (`.env`, keys) and paths outside the repository, as `file_diff` already did.
+
+### Releases
+- Tags with a pre-release part (`v0.8.6-1`) are published as GitHub pre-releases, so the updater,
+  which only reads the newest full release, never offers them. The Arch package names such a
+  version `0.8.6_1`, since pacman's versions can't hold a hyphen.
+
 ## 0.8.5 — 2026-12-09
 
 ### Setting the coding tools up, for real

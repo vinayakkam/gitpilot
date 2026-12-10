@@ -149,7 +149,10 @@ jobs:
           perl -0pi -e "s/sha256sums=\([^)]*\)/sha256sums=('SKIP' 'SKIP')/s" PKGBUILD
           # Build the version that was just built, even if the PKGBUILD wasn't bumped yet.
           VERSION=$(node -p "require('../src-tauri/tauri.conf.json').version")
-          sed -i "s/^pkgver=.*/pkgver=${VERSION}/" PKGBUILD
+          # pkgver can't hold a hyphen, so a pre-release (0.8.6-1) is 0.8.6_1 to pacman; the .deb
+          # keeps the hyphen in its name, so the source entry names that file itself.
+          sed -i "s/^pkgver=.*/pkgver=${VERSION//-/_}/" PKGBUILD
+          sed -i "s/GitPilot_\${pkgver}_amd64.deb/GitPilot_${VERSION}_amd64.deb/" PKGBUILD
           PKGEXT='.pkg.tar.zst' makepkg --nodeps --noconfirm -f
       - name: Sign the Arch package for in-app updates
         env:
@@ -218,13 +221,15 @@ jobs:
           path: dist
           merge-multiple: true
       # Installed copies look for updates at releases/latest/download/latest.json, which GitHub
-      # serves only from the newest non-pre-release. Publish as a full release for updates to reach users.
+      # serves only from the newest non-pre-release. A version with a pre-release part (v0.8.6-1)
+      # is published as a pre-release, so it never reaches the updater; everything else is a full
+      # release so updates reach users.
       - uses: softprops/action-gh-release@v2
         with:
           # Every release is called "GitPilot v0.7.3" and so on; left to itself the action names
           # it after the tag alone, which reads as a stray tag rather than a release.
           name: GitPilot ${{ github.ref_name }}
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             dist/**/*.msi
             dist/**/*.exe

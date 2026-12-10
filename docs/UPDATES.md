@@ -35,6 +35,7 @@ To make a new key pair instead: `npx tauri signer generate -w gitpilot-updater.k
    git push origin v0.2.1
    ```
 3. The **Build installers** workflow builds everything, signs the update packages, creates `latest.json`, and publishes a **full (not pre-release)** GitHub Release with all files.
+   A version with a pre-release part is published as a **pre-release** instead. Use a number, not a word (`0.8.6-1`, not `0.8.6-beta.1`): the Windows MSI accepts only a numeric pre-release part. The Arch package turns the hyphen into `_` (`pkgver=0.8.6_1`).
 
 Installed copies read `https://github.com/<owner>/<repo>/releases/latest/download/latest.json`. GitHub only serves that from the newest release that is **not** marked pre-release, so:
 - a pre-release is never offered as an update;
