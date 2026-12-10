@@ -13,6 +13,15 @@
   later.
 - **Linux without Node.js gets the one command for your distribution** (pacman, apt, dnf, zypper, apk)
   with a Copy button and Check again. GitPilot still never runs sudo for you.
+- **Long installs say what they're doing** ("Downloading and installing Claude Code with npm… this
+  usually takes a minute or two") instead of a spinner on its own.
+- **A failure GitPilot recognises says what to do next**: npm not allowed to write its global folder,
+  no internet, a full disk, a timeout, a program the running GitPilot can't see yet, too old a Node.js.
+- **Add a server starts from a short list** (files in a folder, library docs, a web browser, memory,
+  step-by-step thinking) and takes **one argument per field**, so a folder with a space in its name
+  works now.
+- **OpenCode's configuration file opens from GitPilot**, since OpenCode has no command for removing
+  a server.
 - The servers each tool knows, Add a server and GitPilot's own tools are under Advanced.
 
 ## 0.8.6-1 — 2026-12-10 (pre-release)

@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
   extendMcpRemove: vi.fn(),
   extendRegisterSelf: vi.fn(),
   extendCheckSelf: vi.fn(),
+  extendOpenConfig: vi.fn(),
   claudeAuthStatus: vi.fn(),
   claudeLogin: vi.fn(),
 }));
@@ -71,6 +72,16 @@ beforeEach(() => {
 /** Opens Advanced, where the servers, Add a server and GitPilot's own tools live. */
 const openAdvanced = async () => fireEvent.click(await screen.findByText("Advanced"));
 
+/** Fills in Add a server by hand: a name, the program, and one field per argument. */
+const fillServer = (name: string, program: string, args: string[]) => {
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });
+  fireEvent.change(screen.getByLabelText("Program"), { target: { value: program } });
+  args.forEach((a, i) => {
+    fireEvent.click(screen.getByRole("button", { name: /Add an argument/ }));
+    fireEvent.change(screen.getByLabelText(`Argument ${i + 1}`), { target: { value: a } });
+  });
+};
+
 test("a tool that isn't installed is one button away from working, and says how it will install", async () => {
   render(<ExtendPane />);
   const card = (await screen.findByRole("list", { name: "Setting up OpenCode" })).parentElement!;
@@ -97,7 +108,7 @@ test("set it up for me installs, connects GitPilot and checks it answers, in tha
   fireEvent.click(await screen.findByRole("button", { name: /Set it up for me/ }));
   expect((await screen.findAllByText(/can see your 3 repositories/)).length).toBeGreaterThan(0);
   expect(order).toEqual(["install", "add", "check"]);
-  expect(api.extendInstall).toHaveBeenCalledWith("openCode");
+  expect(api.extendInstall).toHaveBeenCalledWith("openCode", expect.any(Function));
   expect(api.extendRegisterSelf).toHaveBeenCalledWith("openCode");
   // The commands are still there, folded away.
   expect(screen.getByText("Show what ran")).toBeTruthy();
@@ -181,8 +192,7 @@ test("adding a server goes through the tool's own command", async () => {
   api.extendMcpAdd.mockResolvedValue({ what: "Tell Claude Code about “files”", ran: "claude mcp add-json files", ok: true, output: "Added" });
   render(<ExtendPane />);
   await openAdvanced();
-  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "files" } });
-  fireEvent.change(screen.getByLabelText("Command that starts it"), { target: { value: "npx -y fs ." } });
+  fillServer("files", "npx", ["-y", "fs", "."]);
   fireEvent.click(screen.getByRole("button", { name: /Add it/ }));
   await waitFor(() => expect(api.extendMcpAdd).toHaveBeenCalledWith("claudeCode", { name: "files", command: "npx", args: ["-y", "fs", "."] }));
 });
@@ -201,8 +211,7 @@ test("the command is shown before it is run, split into arguments", async () => 
   ]);
   render(<ExtendPane />);
   await openAdvanced();
-  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "files" } });
-  fireEvent.change(screen.getByLabelText("Command that starts it"), { target: { value: "npx -y fs ." } });
+  fillServer("files", "npx", ["-y", "fs", "."]);
   fireEvent.click(screen.getByRole("button", { name: /Show the command/i }));
   await waitFor(() => expect(screen.getByText("claude mcp add-json files")).toBeTruthy());
   // The command is split for the backend, never handed over as one string to run through a shell.
@@ -226,4 +235,77 @@ test("a tool with no command for removing a server offers no bin, and says where
   expect(screen.getByText(/has no command for taking a server out/)).toBeTruthy();
   // Claude Code has one, so its server keeps its bin.
   expect(screen.getByRole("button", { name: /Take files out of Claude Code/ })).toBeTruthy();
+});
+
+test("an argument with a space in it stays one argument", async () => {
+  api.extendMcpAdd.mockResolvedValue({ what: "Tell Claude Code about “files”", ran: "claude mcp add-json files", ok: true, output: "Added", advice: null });
+  render(<ExtendPane />);
+  await openAdvanced();
+  fillServer("files", "npx", ["-y", "@modelcontextprotocol/server-filesystem", "/home/ada/My Projects"]);
+  fireEvent.click(screen.getByRole("button", { name: /Add it/ }));
+  await waitFor(() =>
+    expect(api.extendMcpAdd).toHaveBeenCalledWith("claudeCode", {
+      name: "files",
+      command: "npx",
+      args: ["-y", "@modelcontextprotocol/server-filesystem", "/home/ada/My Projects"],
+    }),
+  );
+});
+
+test("a common server fills itself in, and asks for what only you know", async () => {
+  render(<ExtendPane />);
+  await openAdvanced();
+  fireEvent.change(screen.getByLabelText("Start from a common server"), { target: { value: "filesystem" } });
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("filesystem");
+  expect((screen.getByLabelText("Program") as HTMLInputElement).value).toBe("npx");
+  expect((screen.getByLabelText("Argument 2") as HTMLInputElement).value).toBe("@modelcontextprotocol/server-filesystem");
+  // The folder is the user's to choose, so Add it waits for it.
+  expect((screen.getByRole("button", { name: /Add it/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText(/Fill in: The folder it may use/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Argument 3"), { target: { value: "/home/ada/code" } });
+  expect((screen.getByRole("button", { name: /Add it/ }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+test("a failure GitPilot recognises says what to do next, outside the fold", async () => {
+  api.extendInstall.mockResolvedValue([
+    {
+      what: "Install OpenCode for your user",
+      ran: "/usr/bin/npm install -g @opencode/cli",
+      ok: false,
+      output: "npm error code EACCES",
+      advice: "npm isn't allowed to write to its global folder.",
+    },
+  ]);
+  render(<ExtendPane />);
+  fireEvent.click(await screen.findByRole("button", { name: /Set it up for me/ }));
+  const alert = await screen.findByText(/isn't allowed to write to its global folder/);
+  expect(alert.closest("[role=alert]")!.textContent).toMatch(/What to do/);
+});
+
+test("a long install says which part it is on", async () => {
+  let finish: (v: unknown) => void = () => {};
+  api.extendInstall.mockImplementation((_tool: string, onPhase: (p: string) => void) => {
+    onPhase("Downloading and installing OpenCode with npm… this usually takes a minute or two.");
+    return new Promise((r) => (finish = r));
+  });
+  render(<ExtendPane />);
+  fireEvent.click(await screen.findByRole("button", { name: /Set it up for me/ }));
+  expect(await screen.findByText(/Downloading and installing OpenCode with npm/)).toBeTruthy();
+  finish([{ what: "Install OpenCode", ran: "npm install -g @opencode/cli", ok: false, output: "stopped", advice: null }]);
+  await waitFor(() => expect(screen.queryByText(/Downloading and installing OpenCode/)).toBeNull());
+});
+
+test("OpenCode's file can be opened to remove a server by hand", async () => {
+  const opencode = {
+    ...status.tools[1]!,
+    installed: true,
+    configExists: true,
+    servers: [{ name: "play", command: "npx @playwright/mcp", kind: "local", isGitpilot: false }],
+  };
+  api.extendStatus.mockResolvedValue({ ...status, tools: [status.tools[0]!, opencode] });
+  api.extendOpenConfig.mockResolvedValue(undefined);
+  render(<ExtendPane />);
+  await openAdvanced();
+  fireEvent.click(screen.getByRole("button", { name: /Open the file/ }));
+  await waitFor(() => expect(api.extendOpenConfig).toHaveBeenCalledWith("openCode"));
 });

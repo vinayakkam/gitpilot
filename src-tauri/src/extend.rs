@@ -824,6 +824,49 @@ pub struct InstallReport {
     pub ok: bool,
     /// The useful end of the output, never the whole log.
     pub output: String,
+    /// When it failed in a way GitPilot recognises: what to do about it, in a sentence.
+    pub advice: Option<String>,
+}
+
+/// What to do about a failure, from the words the program used. Only for failures GitPilot can
+/// name with confidence; anything else gets no advice rather than a guess.
+pub fn advice_for(ok: bool, output: &str) -> Option<String> {
+    if ok {
+        return None;
+    }
+    let o = output.to_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|n| o.contains(n));
+    let advice = if has(&["eacces", "permission denied", "eperm"]) {
+        "npm isn't allowed to write to its global folder. Point it at one in your home folder: run \
+         `npm config set prefix ~/.npm-global`, add `~/.npm-global/bin` to your PATH, then try again."
+    } else if has(&[
+        "enotfound",
+        "eai_again",
+        "etimedout",
+        "econnreset",
+        "econnrefused",
+        "network",
+        "unable to get local issuer",
+    ]) {
+        "The download couldn't reach the internet. Check your connection (or proxy), then try again."
+    } else if has(&["enospc", "no space left"]) {
+        "The disk is full. Free some space, then try again."
+    } else if has(&["no package found matching"]) {
+        "winget couldn't find Node.js. Install it from nodejs.org, then press Set it up for me again."
+    } else if has(&["still running after"]) {
+        "It may still finish on its own. Wait a minute, then press the button again: steps already done are skipped."
+    } else if has(&[
+        "isn't on path yet",
+        "open a new terminal",
+        "restart gitpilot",
+    ]) {
+        "Restart GitPilot so it sees the new program, then press the button again."
+    } else if has(&["engine", "unsupported engine", "requires node"]) {
+        "Your Node.js is too old for this tool. Install the current LTS version of Node.js, then try again."
+    } else {
+        return None;
+    };
+    Some(advice.to_string())
 }
 
 /// Where npm ends up on Windows when the user has not put it on PATH themselves.
@@ -935,6 +978,7 @@ fn report(
         what: what.to_string(),
         ran: format!("{} {}", program.display(), args.join(" ")),
         ok,
+        advice: advice_for(ok, &output),
         output,
     }
 }
@@ -991,11 +1035,12 @@ async fn install_node() -> AppResult<InstallReport> {
 /// Returns every step it took, in order, each with the command it ran and what came back --
 /// including the ones that failed. An install that goes wrong half way should leave the user
 /// knowing exactly which half.
-pub async fn install(tool: CodingTool) -> AppResult<Vec<InstallReport>> {
+pub async fn install(tool: CodingTool, phase: impl Fn(String)) -> AppResult<Vec<InstallReport>> {
     let mut steps = Vec::new();
     let npm = match find_npm() {
         Some(p) => p,
         None => {
+            phase("Installing Node.js with winget…".to_string());
             let step = install_node().await?;
             let ok = step.ok;
             steps.push(step);
@@ -1015,7 +1060,8 @@ pub async fn install(tool: CodingTool) -> AppResult<Vec<InstallReport>> {
                         what: "Find npm after installing Node.js".into(),
                         ran: String::new(),
                         ok: false,
-                        output: "Node.js was installed but npm isn't where GitPilot expected it. Open a new terminal, or restart GitPilot, and try again.".into(),
+                        output: "Node.js was installed but npm isn't where GitPilot expected it.".into(),
+                        advice: Some("Restart GitPilot so it sees the new program, then press the button again.".into()),
                     });
                     return Ok(steps);
                 }
@@ -1030,6 +1076,10 @@ pub async fn install(tool: CodingTool) -> AppResult<Vec<InstallReport>> {
     // the flag as an unknown setting, warns, and runs scripts as it always has.
     let allow = tool.allow_scripts();
     let args = ["install", "-g", tool.package(), allow.as_str()];
+    phase(format!(
+        "Downloading and installing {} with npm… this usually takes a minute or two.",
+        tool.label()
+    ));
     let (ok, output) = run(&npm, &args, INSTALL_TIMEOUT).await;
     steps.push(report(
         &format!("Install {} for your user", tool.label()),
@@ -1042,6 +1092,7 @@ pub async fn install(tool: CodingTool) -> AppResult<Vec<InstallReport>> {
         return Ok(steps);
     }
 
+    phase(format!("Checking {} runs…", tool.label()));
     // Prove it: a package manager that says it worked and a tool that doesn't run are two
     // different things, and the second is the one the user would meet later. The copy npm just
     // installed is the one asked, not whichever is first on PATH.
@@ -1064,6 +1115,7 @@ pub async fn install(tool: CodingTool) -> AppResult<Vec<InstallReport>> {
                 what: format!("Check {} runs", tool.label()),
                 ran: format!("{} --version", path.display()),
                 ok: version.is_some(),
+                advice: None,
                 output: version.unwrap_or_else(|| {
                     format!(
                         "{} is installed but didn't answer. Run the command above in a terminal to see why, or follow its own instructions.",
@@ -1076,6 +1128,7 @@ pub async fn install(tool: CodingTool) -> AppResult<Vec<InstallReport>> {
             what: format!("Check {} runs", tool.label()),
             ran: String::new(),
             ok: false,
+            advice: Some("Restart GitPilot so it sees the new program, then press the button again.".into()),
             output: format!(
                 "npm said it installed {}, but it isn't on PATH yet. Open a new terminal, or restart GitPilot, and it should be there.",
                 tool.label()
@@ -1258,6 +1311,18 @@ pub async fn register_self(tool: CodingTool, configured: &str) -> AppResult<Inst
     .await
 }
 
+/// A tool's own configuration file, for opening in the user's editor. The path comes from the
+/// tool, never from the frontend, and only an existing file is returned: GitPilot doesn't create
+/// another program's configuration, even an empty one.
+pub fn config_file(tool: CodingTool) -> AppResult<PathBuf> {
+    tool.config_path().filter(|p| p.is_file()).ok_or_else(|| {
+        AppError::new(
+            ErrorKind::PathNotFound,
+            format!("{} has no configuration file yet.", tool.label()),
+        )
+    })
+}
+
 /// How long the self-check waits for GitPilot to answer before calling it a failure.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -1324,6 +1389,9 @@ pub async fn check_self() -> AppResult<InstallReport> {
         what: what.to_string(),
         ran,
         ok,
+        advice: (!ok).then(|| {
+            "Restart GitPilot and press Check again. If it still fails, Show what ran has GitPilot's own error.".to_string()
+        }),
         output,
     })
 }
@@ -1350,6 +1418,33 @@ pub fn read_check(stdout: &str) -> Result<usize, String> {
 
 #[cfg(test)]
 mod doing_tests {
+    #[test]
+    fn a_failure_it_recognises_says_what_to_do_next() {
+        let eacces =
+            "npm error code EACCES\nnpm error syscall mkdir\nnpm error path /usr/lib/node_modules";
+        assert!(advice_for(false, eacces)
+            .unwrap()
+            .contains("npm config set prefix"));
+        assert!(advice_for(
+            false,
+            "npm error code ENOTFOUND\nnpm error network request failed"
+        )
+        .unwrap()
+        .contains("internet"));
+        assert!(
+            advice_for(false, "No package found matching input criteria.")
+                .unwrap()
+                .contains("nodejs.org")
+        );
+        assert!(advice_for(false, "npm error code ENOSPC")
+            .unwrap()
+            .contains("disk is full"));
+        // A success never gets advice, whatever it printed on the way.
+        assert_eq!(advice_for(true, "npm warn EACCES retrying"), None);
+        // Something it doesn't recognise gets none, rather than a guess.
+        assert_eq!(advice_for(false, "segmentation fault"), None);
+    }
+
     #[test]
     fn node_is_offered_with_the_distributions_own_package_manager() {
         let cachy = "NAME=\"CachyOS Linux\"\nID=cachyos\nID_LIKE=arch\n";

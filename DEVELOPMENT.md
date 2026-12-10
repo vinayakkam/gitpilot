@@ -123,7 +123,12 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
   the answer), `extend::node_hint_for` (os-release `ID`/`ID_LIKE` → install command; unknown distributions get
   none rather than a guess), tip id `mcp`. The self-check's exact messages were piped into the built binary:
   9 repositories. **Not clicked through in the running app.**
-- **Next:** the rest of plan.md → 0.8.6's installer list, then click the page through on Linux.
+- User: finish the installer list. `InstallReport.advice` (`extend::advice_for`, matched on the output's words,
+  nothing when unrecognised) shown as "What to do" outside the fold; install phases over a `Channel<String>`;
+  `COMMON_SERVERS` in `ExtendPane.tsx` (names checked with `npm view` on 2026-12-10) and per-argument fields, which
+  also closes the whitespace-split note in Known issues #22; `extend_open_config` through the opener plugin's Rust
+  API (not capability-scoped; the path comes from `CodingTool::config_path`, never the frontend).
+- **Next:** click the whole page through in the running app (Linux), then on Windows; then cut `v0.8.6-2` or 0.8.6.
 
 ### Session 19 — 2026-12-09 (v0.8.5, branch `release/0.8.5`)
 
@@ -583,7 +588,7 @@ handshake were run against the real tools, but the Settings page has not been cl
 OpenCode's side of `gitpilot mcp` is unconfirmed: OpenCode 2.2.5's own `mcp list` crashes against its background
 service and prints "No MCP servers configured" with `--standalone` for every layout tried, so only `opencode debug
 config` reading the entry was seen. The AddServer box splits the command on whitespace, so an argument containing a
-space can't be typed there.
+space can't be typed there (fixed in 0.8.6: one field per argument).
 23. **Pre-releases have not been exercised against a real pre-release** (session 18): `newer_than` and `newest_of` are
 unit-tested, including a beta against the release it leads to, but no pre-release has ever been published for GitPilot,
 so the switch has not seen a live one.

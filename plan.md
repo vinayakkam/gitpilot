@@ -144,8 +144,12 @@ repositories named, binary files reported as binary, a 46 KB diff returned whole
 stepper; the check at the end (`extend_check_self`); sign-in as a step; Linux Node.js command per
 distribution (`NodeHint`) with Copy and Check again; commands under Show what ran (open when a step
 failed); plain-words header and a "What is MCP?" tip; everything else under a collapsed Advanced.
-**Still to do:** progress phases for long installs, common servers and one field per argument in Add a
-server, Open the file for OpenCode, and failures that say what to do next.
+**Also done (session 20):** progress phases during an install (a `Channel` from `extend::install`); five common
+servers (filesystem, Context7, Playwright, memory, sequential thinking — package names checked with
+`npm view`) and one field per argument in Add a server; Open the file for OpenCode (`extend_open_config`,
+existing files only, path chosen by the backend); `InstallReport.advice` for failures GitPilot recognises
+(EACCES, no network, full disk, winget without Node, timeouts, a stale PATH, too old a Node).
+**Left:** click it all through in the running app, on Linux and on Windows.
 
 Today the page is built for someone who already knows what npm, MCP and stdio are. A beginner should be
 able to get from "nothing installed" to "my agent can see my repositories" without reading a command.

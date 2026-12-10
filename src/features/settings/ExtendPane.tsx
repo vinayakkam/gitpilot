@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, Plug, Plus, RefreshCw, Trash2, Wand2 } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, FileText, Plug, Plus, RefreshCw, Trash2, Wand2 } from "lucide-react";
 import type { AppError } from "@/bindings/AppError";
 import type { ClaudeAuthStatus } from "@/bindings/ClaudeAuthStatus";
 import type { CodingTool } from "@/bindings/CodingTool";
@@ -69,6 +69,21 @@ function Done({ steps }: { steps: InstallReport[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The first thing to do about a failure GitPilot recognised, in plain words, outside the fold. */
+function NextStep({ steps }: { steps: InstallReport[] }) {
+  const advice = steps.find((s) => !s.ok && s.advice)?.advice;
+  if (!advice) return null;
+  return (
+    <p role="alert" className="flex items-start gap-2 rounded border border-warning/40 bg-surface-2 px-2.5 py-2 text-base">
+      <CircleAlert size={15} aria-hidden className="mt-0.5 shrink-0 text-warning" />
+      <span>
+        <span className="font-medium">What to do: </span>
+        {advice}
+      </span>
+    </p>
   );
 }
 
@@ -141,6 +156,7 @@ function Setup({ tool, npm, windows, onChanged }: { tool: ToolStatus; npm: boole
   const [reports, setReports] = useState<InstallReport[]>([]);
   const [error, setError] = useState<AppError | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [phase, setPhase] = useState<string | null>(null);
   const isClaude = tool.tool === "claudeCode";
   const { auth, reload: reloadAuth } = useClaudeAuth(isClaude && tool.installed);
 
@@ -173,7 +189,8 @@ function Setup({ tool, npm, windows, onChanged }: { tool: ToolStatus; npm: boole
       }
     };
     let ok = true;
-    if (!onlyCheck && !tool.installed) ok = await stage("install", () => api.extendInstall(tool.tool));
+    if (!onlyCheck && !tool.installed) ok = await stage("install", () => api.extendInstall(tool.tool, setPhase));
+    setPhase(null);
     if (ok && !onlyCheck && !tool.hasGitpilot) ok = await stage("add", () => api.extendRegisterSelf(tool.tool));
     if (ok) {
       ok = await stage("check", async () => {
@@ -206,7 +223,9 @@ function Setup({ tool, npm, windows, onChanged }: { tool: ToolStatus; npm: boole
     {
       id: "install",
       title: `Install ${tool.label}`,
-      hint: tool.installed
+      hint: running === "install" && phase
+        ? phase
+        : tool.installed
         ? tool.version
           ? `Installed, version ${tool.version}.`
           : "Installed."
@@ -312,6 +331,7 @@ function Setup({ tool, npm, windows, onChanged }: { tool: ToolStatus; npm: boole
       </div>
 
       {error && <ErrorNotice error={error} compact />}
+      <NextStep steps={reports} />
       <WhatRan steps={reports} />
     </div>
   );
@@ -376,6 +396,8 @@ function ToolServers({ tool, onChanged }: { tool: ToolStatus; onChanged: () => v
     }
   };
 
+  const openConfig = () => api.extendOpenConfig(tool.tool).catch((e) => setError(toAppError(e)));
+
   return (
     <div className="flex flex-col gap-1.5">
       <p className="text-sm font-medium text-muted">MCP servers {tool.label} knows about</p>
@@ -415,38 +437,79 @@ function ToolServers({ tool, onChanged }: { tool: ToolStatus; onChanged: () => v
         </p>
       )}
       {!tool.canRemove && tool.servers.length > 0 && (
-        <p className="text-sm text-muted">
-          {tool.label} has no command for taking a server out, and GitPilot doesn’t edit its file. To remove one, delete its entry under “mcp” in
-          that file.
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm text-muted">
+            {tool.label} has no command for taking a server out, and GitPilot doesn’t edit its file. To remove one, open the file and delete its
+            entry under “mcp”.
+          </p>
+          {tool.configExists && (
+            <Button size="sm" icon={<FileText size={12} />} onClick={() => void openConfig()}>
+              Open the file
+            </Button>
+          )}
+        </div>
       )}
       {error && <ErrorNotice error={error} compact />}
+      <NextStep steps={done} />
       <WhatRan steps={done} />
     </div>
   );
 }
 
+/** Servers a beginner is likely to want, as npm publishes them. `ask` marks an argument to fill in. */
+const COMMON_SERVERS: { name: string; label: string; about: string; command: string; args: string[]; ask?: string }[] = [
+  {
+    name: "filesystem",
+    label: "Files in a folder",
+    about: "Read and write files inside one folder you choose.",
+    command: "npx",
+    args: ["-y", "@modelcontextprotocol/server-filesystem", ""],
+    ask: "The folder it may use, e.g. /home/you/projects",
+  },
+  { name: "context7", label: "Library docs (Context7)", about: "Up-to-date documentation for libraries and frameworks.", command: "npx", args: ["-y", "@upstash/context7-mcp"] },
+  { name: "playwright", label: "A web browser (Playwright)", about: "Open pages, click and read them.", command: "npx", args: ["-y", "@playwright/mcp@latest"] },
+  { name: "memory", label: "Memory", about: "Notes the agent keeps between conversations.", command: "npx", args: ["-y", "@modelcontextprotocol/server-memory"] },
+  {
+    name: "sequential-thinking",
+    label: "Step-by-step thinking",
+    about: "Helps the agent work through a problem in steps.",
+    command: "npx",
+    args: ["-y", "@modelcontextprotocol/server-sequential-thinking"],
+  },
+];
+
 /**
- * A server the user wants.
+ * A server the user wants: picked from a short list, or typed.
  *
- * Shows the command before it runs it: the name and the arguments are checked by the backend
- * first, and what finally runs is the tool's own `mcp add`, never GitPilot rewriting a file
- * that belongs to somebody else's program.
+ * The program and each argument have a field of their own, so an argument with a space in it
+ * stays one argument -- nothing is split on whitespace, and nothing reaches a shell. The command
+ * can be shown before it runs; what finally runs is the tool's own `mcp add`, never GitPilot
+ * rewriting a file that belongs to somebody else's program.
  */
 function AddServer({ tools, onChanged }: { tools: ToolStatus[]; onChanged: () => void }) {
   const { notify } = useStore();
   const [tool, setTool] = useState<CodingTool>("claudeCode");
   const [name, setName] = useState("");
   const [command, setCommand] = useState("");
+  const [args, setArgs] = useState<string[]>([]);
+  const [ask, setAsk] = useState<string | null>(null);
   const [steps, setSteps] = useState<PlanStep[] | null>(null);
   const [done, setDone] = useState<InstallReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
 
-  const described = () => {
-    const parts = command.trim().split(/\s+/).filter(Boolean);
-    return { name: name.trim(), command: parts[0] ?? "", args: parts.slice(1) };
+  const pick = (key: string) => {
+    const c = COMMON_SERVERS.find((x) => x.name === key);
+    if (!c) return;
+    setName(c.name);
+    setCommand(c.command);
+    setArgs([...c.args]);
+    setAsk(c.ask ?? null);
+    setSteps(null);
+    setDone(null);
   };
+
+  const described = () => ({ name: name.trim(), command: command.trim(), args: args.map((a) => a.trim()).filter(Boolean) });
 
   const preview = () => {
     setDone(null);
@@ -464,11 +527,13 @@ function AddServer({ tools, onChanged }: { tools: ToolStatus[]; onChanged: () =>
       notify(
         report.ok
           ? { tone: "success", title: `“${name.trim()}” added` }
-          : { tone: "error", title: "That didn't work", body: "The command and what it said are below." },
+          : { tone: "error", title: "That didn't work", body: "What it said is below." },
       );
       if (report.ok) {
         setName("");
         setCommand("");
+        setArgs([]);
+        setAsk(null);
       }
       onChanged();
     } catch (e) {
@@ -478,11 +543,13 @@ function AddServer({ tools, onChanged }: { tools: ToolStatus[]; onChanged: () =>
     }
   };
 
-  const ready = name.trim().length > 0 && command.trim().length > 0;
+  const missingAsk = ask !== null && args.some((a) => a.trim() === "");
+  const ready = name.trim().length > 0 && command.trim().length > 0 && !missingAsk;
   const chosen = tools.find((t) => t.tool === tool);
+  const setArg = (i: number, v: string) => setArgs(args.map((a, j) => (j === i ? v : a)));
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-end gap-2">
         <Field label="Which tool" className="w-44">
           {(a) => (
@@ -500,19 +567,50 @@ function AddServer({ tools, onChanged }: { tools: ToolStatus[]; onChanged: () =>
             </select>
           )}
         </Field>
+        <Field label="Start from a common server" className="min-w-[16rem] flex-1">
+          {(a) => (
+            <select {...a} className="h-8 w-full rounded border border-border bg-surface px-2 text-base" value="" onChange={(e) => pick(e.target.value)}>
+              <option value="">Choose one, or fill in your own below…</option>
+              {COMMON_SERVERS.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.label} — {c.about}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-2">
         <Field label="Name" className="w-44">
           {(a) => <Input {...a} value={name} onChange={(e) => setName(e.target.value)} placeholder="filesystem" />}
         </Field>
-        <Field label="Command that starts it" className="min-w-[18rem] flex-1">
-          {(a) => (
-            <Input
-              {...a}
-              value={command}
-              onChange={(e) => setCommand(e.target.value)}
-              placeholder="npx -y @modelcontextprotocol/server-filesystem ."
-            />
-          )}
+        <Field label="Program" className="w-44">
+          {(a) => <Input {...a} value={command} onChange={(e) => setCommand(e.target.value)} placeholder="npx" />}
         </Field>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <p className="text-sm font-medium text-muted">Arguments, one per field</p>
+        {args.map((v, i) => (
+          <div key={i} className="flex items-center gap-1.5">
+            <Input
+              aria-label={`Argument ${i + 1}`}
+              className="flex-1 font-mono"
+              value={v}
+              onChange={(e) => setArg(i, e.target.value)}
+              placeholder={ask && v === "" ? ask : undefined}
+            />
+            <IconButton label={`Remove argument ${i + 1}`} icon={<Trash2 size={13} />} size="sm" onClick={() => setArgs(args.filter((_, j) => j !== i))} />
+          </div>
+        ))}
+        <Button size="sm" variant="ghost" className="self-start" icon={<Plus size={12} />} onClick={() => setArgs([...args, ""])}>
+          Add an argument
+        </Button>
+        {missingAsk && ask && <p className="text-sm text-muted">Fill in: {ask}.</p>}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="ghost" onClick={preview} disabled={!ready || busy}>
           Show the command
         </Button>
@@ -525,6 +623,7 @@ function AddServer({ tools, onChanged }: { tools: ToolStatus[]; onChanged: () =>
       )}
       {error && <ErrorNotice error={error} compact />}
       {steps && <Plan steps={steps} label="What GitPilot will run" />}
+      {done && <NextStep steps={[done]} />}
       {done && <Done steps={[done]} />}
     </div>
   );

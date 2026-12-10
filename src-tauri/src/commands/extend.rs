@@ -27,8 +27,31 @@ pub async fn extend_plan(
 
 /// Installs one coding tool, bringing Node.js with it on Windows if npm isn't there.
 #[tauri::command]
-pub async fn extend_install(tool: extend::CodingTool) -> AppResult<Vec<extend::InstallReport>> {
-    extend::install(tool).await
+pub async fn extend_install(
+    tool: extend::CodingTool,
+    on_phase: tauri::ipc::Channel<String>,
+) -> AppResult<Vec<extend::InstallReport>> {
+    extend::install(tool, |p| {
+        let _ = on_phase.send(p);
+    })
+    .await
+}
+
+/// Opens a tool's own configuration file in the user's default app, for the edits GitPilot
+/// won't make itself (OpenCode has no command for removing a server).
+#[tauri::command]
+pub async fn extend_open_config(app: tauri::AppHandle, tool: extend::CodingTool) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let path = extend::config_file(tool)?;
+    app.opener()
+        .open_path(path.display().to_string(), None::<&str>)
+        .map_err(|e| {
+            crate::error::AppError::new(
+                crate::error::ErrorKind::PathNotFound,
+                "GitPilot couldn't open the file. Its path is shown above; open it in your editor.",
+            )
+            .with_detail(e.to_string())
+        })
 }
 
 /// Tells one tool about one MCP server, through that tool's own command.
