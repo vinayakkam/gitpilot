@@ -37,3 +37,14 @@ function clean(s) {
     .replace(/`([^`]+)`/g, "$1")
     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)");
 }
+
+/**
+ * This version's section of CHANGELOG.md, without its heading, or null when there is none.
+ * @param {string} log
+ * @param {string} version
+ */
+export function changelogSection(log, version) {
+  const esc = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const m = log.replace(/\r\n/g, "\n").match(new RegExp(`^## ${esc}(?![\\w.-])[^\\n]*\\n([\\s\\S]*?)(?=^## |$(?![\\s\\S]))`, "m"));
+  return m ? m[1].trim() : null;
+}

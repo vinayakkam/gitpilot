@@ -28,7 +28,7 @@ To make a new key pair instead: `npx tauri signer generate -w gitpilot-updater.k
 
 ## Publishing a release that installed copies will pick up
 
-1. Raise `version` in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `packaging/arch/PKGBUILD`, and add a section to `CHANGELOG.md`. The changelog section becomes the "What's new" text in the update dialog.
+1. Raise `version` in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `packaging/arch/PKGBUILD`, and add a `## <version>` section to `CHANGELOG.md`. The section becomes the "What's new" text in the update dialog **and the GitHub release notes** (`scripts/release-notes.mjs` puts a download table above it). A tag without a section fails in the Linux job's first step. Pictures can still be added to the release by hand afterwards.
 2. Commit, then create and push a tag matching the version:
    ```bash
    git tag v0.2.1

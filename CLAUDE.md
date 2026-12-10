@@ -367,6 +367,9 @@ Key decisions:
 - File-format colours are tokens (`--file-code`, `--file-markup`, …); the icon carries the meaning, so
   the colour is never the only signal.
 - - Update notes: `latest.json` gets plain text (`scripts/notes.mjs`) because older versions display it raw; `ReleaseNotes` renders both plain and Markdown.
+- Release notes (0.8.6): the GitHub release body is `scripts/release-notes.mjs` — a download table, a pre-release
+  notice when the version has a `-`, then the version's `CHANGELOG.md` section (`changelogSection`, which no longer
+  lets `## 0.8.6` match `## 0.8.6-1`). No section, no release: the Linux job checks it first.
 - Remote control permissions are chosen at pairing (`pair_start(state, name, allow)`), not afterwards: a device
   meant to run while nobody is at the computer must be set up that way on purpose. `approval::check` waits 30 s
   and then refuses; `guard::Sentry::answer_for` is consulted **before** the replay guard, so a resent envelope
