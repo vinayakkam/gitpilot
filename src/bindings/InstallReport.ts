@@ -15,4 +15,8 @@ ran: string, ok: boolean,
 /**
  * The useful end of the output, never the whole log.
  */
-output: string, };
+output: string, 
+/**
+ * When it failed in a way GitPilot recognises: what to do about it, in a sentence.
+ */
+advice: string | null, };

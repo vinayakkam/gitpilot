@@ -233,6 +233,11 @@ Key decisions:
   backend regenerates itself, byte-exact (frontend sends the hunk header + selected line indices).
 - Network git (clone/fetch/push) runs in its own process group so cancellation stops helpers too.
 - `GIT_EDITOR=:` for every git call: GitPilot never opens an editor.
+- Pre-release tags (0.8.6-1): a version with a `-` part is published by `build-installers.yml` as a GitHub pre-release,
+  so `releases/latest` (the updater) never serves it. Use a number (`0.8.6-1`): the MSI accepts only a numeric
+  pre-release part. CI rewrites the Arch `pkgver` with `_` and points `source` at the hyphenated `.deb`.
+- Agent credit (`attribution::agent_for`) reads the author name and address whole, and the message **only** through
+  `is_credit_line`; product names in prose ("install Claude Code") are not credits.
 - Pre-releases (0.8.2): `settings.prereleaseUpdates`. The updater plugin only ever sees the newest
   full release, so when the switch is on the frontend also asks `update_newest`, which filters the
   public release list with `updates::newest_of`. A pre-release is offered as a download, never

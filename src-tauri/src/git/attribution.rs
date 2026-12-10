@@ -68,17 +68,25 @@ const AGENTS: &[(&str, &[&str])] = &[
 
 /// The name of the agent behind a commit, from its author and its message. `None` means nothing
 /// in the commit says an agent had a hand in it.
+///
+/// The author and address are read whole. The message is read only where it credits someone
+/// ([`is_credit_line`]): a commit that says "install Claude Code" or "fix the Copilot parser" is
+/// about the tool, not by it, and reading every word credited such commits to the product.
 pub fn agent_for(author_name: &str, author_email: &str, message: &str) -> Option<&'static str> {
-    let hay = format!(
-        "{}\n{}\n{}",
+    let author = format!(
+        "{}\n{}",
         author_name.to_lowercase(),
-        author_email.to_lowercase(),
-        message.to_lowercase()
+        author_email.to_lowercase()
     );
-    for (name, needles) in AGENTS {
-        if needles.iter().any(|n| hay.contains(n)) {
-            return Some(name);
-        }
+    if let Some(name) = named_agent(&author) {
+        return Some(name);
+    }
+    if let Some(name) = message
+        .lines()
+        .filter(|l| is_credit_line(l))
+        .find_map(|l| named_agent(&l.to_lowercase()))
+    {
+        return Some(name);
     }
     // Anything else that signs itself as a machine: "someone-bot <...>", "x[bot]".
     let author = author_name.to_lowercase();
@@ -90,6 +98,14 @@ pub fn agent_for(author_name: &str, author_email: &str, message: &str) -> Option
         return Some("A bot");
     }
     None
+}
+
+/// The first agent a lowercased text names, by [`AGENTS`]' needles.
+fn named_agent(hay: &str) -> Option<&'static str> {
+    AGENTS
+        .iter()
+        .find(|(_, needles)| needles.iter().any(|n| hay.contains(n)))
+        .map(|(name, _)| *name)
 }
 
 /// One person, however many ways they have signed their commits.
@@ -172,6 +188,8 @@ pub enum AttributionGap {
     Untracked,
     /// Tracked, but not in the working tree any more (deleted, or not checked out).
     Missing,
+    /// Nowhere: not on disk, not in the index, not in `HEAD`. Usually a typo in the path.
+    NotFound,
     /// Not text. Blame works on lines, and this file has none.
     Binary,
     /// Another repository mounted here. Its commits belong to it, not to this one.
@@ -307,7 +325,20 @@ impl Repo<'_> {
             .unwrap_or_default();
         let entry = staged.split('\0').find(|s| !s.is_empty());
         let Some(entry) = entry else {
-            return Ok(Some(AttributionGap::Untracked));
+            // Not in the index: new, staged for deletion, or not there at all. Only the first
+            // is "not committed yet"; a typo must not read as a brand-new file.
+            if std::fs::symlink_metadata(self.path.join(path)).is_ok() {
+                return Ok(Some(AttributionGap::Untracked));
+            }
+            let in_head = self
+                .read(["cat-file", "-e", &format!("HEAD:{path}")])
+                .await
+                .is_ok();
+            return Ok(Some(if in_head {
+                AttributionGap::Missing
+            } else {
+                AttributionGap::NotFound
+            }));
         };
         if entry.starts_with("160000") {
             return Ok(Some(AttributionGap::Submodule));
@@ -680,6 +711,51 @@ mod tests {
         assert_eq!(
             agent_for("Claudette Smith", "cs@example.com", "Tidy up"),
             None
+        );
+    }
+
+    #[test]
+    fn a_commit_about_an_agent_is_not_by_one() {
+        // GitPilot's own 0.8.5 release commit: it names the tools it installs, and credits no one.
+        assert_eq!(
+            agent_for(
+                "kashish1809",
+                "k@example.com",
+                "release: 0.8.5 — the coding tools set up for real\n\n\
+                 - Settings → Command line and MCP is switched on: install Claude Code or\n  \
+                 OpenCode, then Add GitPilot."
+            ),
+            None
+        );
+        for subject in [
+            "Fix the Copilot suggestion parser",
+            "feat(editors): find Antigravity",
+            "Detect Windsurf and Codeium installs",
+            "Paste prompts into ChatGPT",
+            "Support OpenHands config",
+        ] {
+            assert_eq!(
+                agent_for("Ada", "ada@example.com", subject),
+                None,
+                "{subject}"
+            );
+        }
+        // The same words in a credit line still count.
+        assert_eq!(
+            agent_for(
+                "Ada",
+                "ada@example.com",
+                "Fix the parser\n\nCo-authored-by: Copilot <copilot@github.com>"
+            ),
+            Some("GitHub Copilot")
+        );
+        assert_eq!(
+            agent_for(
+                "Ada",
+                "ada@example.com",
+                "Fix\n\nGenerated with [Claude Code](https://claude.com/claude-code)"
+            ),
+            Some("Claude Code")
         );
     }
 

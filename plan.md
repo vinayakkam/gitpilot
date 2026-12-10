@@ -111,6 +111,79 @@ Moved here from 0.7.0, which became remote control.
 - Sparse checkout and partial clone in the UI (big monorepos).
 - Faster startup and lower memory use, measured with tests like the 50,000-file one.
 
+## 0.8.6: the MCP server's bugs, and an installer a beginner can finish
+
+Planned 2026-12-10, after `gitpilot mcp` was tested from a real Claude Code session against the user's
+nine repositories (DEVELOPMENT.md → Known issues #24 has the evidence). All six tools answered, and the
+safety checks held: `.env` refused, absolute paths refused, a branch starting with `-` refused, unknown
+repositories named, binary files reported as binary, a 46 KB diff returned whole.
+
+### Bugs to fix — **done, released in the pre-release 0.8.6-1**
+
+- **Agent credits from words, not from credits.** `agent_for` (`git/attribution.rs`) looks for
+  `"claude code"`, `"copilot"`, `"windsurf"`, `"antigravity"`, `"chatgpt"`, `"openhands"`,
+  `"opendevin"` and `"codeium"` anywhere in the commit message. A commit that only *mentions* a
+  product is credited to it: `e6cd843` ("…install Claude Code or…", no trailer) makes `mcp.rs` 100%
+  Claude Code in both `file_credits` and Files → Who wrote it. GitPilot's own history talks about
+  these tools constantly, so most of its files read wrong. Fix: look in the message only at credit
+  lines (`Co-authored-by:` / `Generated-by:` trailers and "Generated with …" lines, the same shapes
+  the credit remover already recognises), and keep author name and address matching as it is.
+  Regression test: a commit whose body says "install Claude Code" credits a person.
+- **A typo reads as a new file.** `attribution_gap` returns `Untracked` for a path that is not in the
+  index, not in `HEAD` and not on disk, so `file_credits` answers `"gap": "untracked"` for
+  `does/not/exist.rs`. Add a `NotFound` gap (or an error in the MCP tool) so an agent can tell a typo
+  from a file that hasn't been committed yet.
+- **`file_timeline` doesn't refuse sensitive paths** the way `file_diff` does. It returns commit
+  subjects only, never contents, so nothing leaks — but one rule for every tool that takes a path is
+  easier to trust. Apply `validate::rel_path` + `ai::is_sensitive` to `file_timeline` and
+  `file_credits` too.
+
+### A simpler, beginner-friendly installer (Settings → Command line and MCP)
+
+**Done (session 20, not released, not clicked through in the app):** one Set it up for me per tool with a
+stepper; the check at the end (`extend_check_self`); sign-in as a step; Linux Node.js command per
+distribution (`NodeHint`) with Copy and Check again; commands under Show what ran (open when a step
+failed); plain-words header and a "What is MCP?" tip; everything else under a collapsed Advanced.
+**Also done (session 20):** progress phases during an install (a `Channel` from `extend::install`); five common
+servers (filesystem, Context7, Playwright, memory, sequential thinking — package names checked with
+`npm view`) and one field per argument in Add a server; Open the file for OpenCode (`extend_open_config`,
+existing files only, path chosen by the backend); `InstallReport.advice` for failures GitPilot recognises
+(EACCES, no network, full disk, winget without Node, timeouts, a stale PATH, too old a Node).
+**Left:** click it all through in the running app, on Linux and on Windows.
+
+Today the page is built for someone who already knows what npm, MCP and stdio are. A beginner should be
+able to get from "nothing installed" to "my agent can see my repositories" without reading a command.
+
+- **One "Set it up for me" button per tool**, driving a stepper with plain-language steps and a state
+  for each (waiting, working, done, needs you): Node.js (Windows) → install the tool → sign in → add
+  GitPilot → check it works. Today the buttons appear one at a time and the user has to know what
+  comes next.
+- **Check that it works, at the end.** After Add GitPilot, start `gitpilot mcp`, run the handshake and
+  `list_repositories`, and say it in words: "Claude Code can now see your 9 repositories."
+- **Sign-in as a step.** A freshly installed Claude Code isn't signed in; offer the existing terminal
+  launch of `claude auth login` right there instead of leaving it to be discovered.
+- **Linux without Node:** detect the distribution and show the one command for it (pacman, apt, dnf)
+  with a Copy button and a Check again button, instead of "use your distribution's package manager".
+  GitPilot still does not run sudo itself.
+- **Commands and output behind "Show details"**, the same pattern as errors' Technical details. They
+  stay available — every step still says what ran — but they are not the first thing a beginner reads.
+- **Plain words first.** A one-line "What is MCP?" tip (`settings.tips`), "GitPilot can answer your
+  coding agent's questions about your repositories" rather than "stdio" and "JSON-RPC" in the
+  description; failures say what to do next (npm `EACCES`, no network, winget missing), not only
+  that it failed.
+- **Progress for long installs**: the phase it's in ("Downloading Claude Code…") rather than a bare
+  spinner for a minute.
+- **Simpler layout**: when nothing is set up, the page is the setup card and nothing else. The server
+  lists, config paths and Add a server move under a collapsed "Advanced".
+- **Add a server without typing a command line**: a short list of common servers to pick from, and
+  arguments entered one per field, which also fixes the whitespace split that makes an argument with a
+  space impossible (Known issues #22).
+- **OpenCode has no `mcp remove`**: replace the "delete its entry under mcp in that file" sentence with
+  an Open the file button.
+
+The four rules in CLAUDE.md for `extend.rs` stay as they are: a package manager with a fixed argument
+vector, each tool's own `mcp add`, look where installers put things, and a report for every step.
+
 ## 0.9.0: feature freeze, release candidate
 
 No new features from here on. This release proves everything works for real:

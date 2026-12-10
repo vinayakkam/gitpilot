@@ -6,4 +6,4 @@
  * ordinary ways. Each of them used to come back as `fatal: ...` in a red box, which told the
  * user that GitPilot had broken rather than that the question didn't apply.
  */
-export type AttributionGap = "noCommits" | "untracked" | "missing" | "binary" | "submodule" | "empty";
+export type AttributionGap = "noCommits" | "untracked" | "missing" | "notFound" | "binary" | "submodule" | "empty";

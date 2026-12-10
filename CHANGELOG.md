@@ -1,5 +1,54 @@
 # Changelog
 
+## Unreleased (0.8.6)
+
+### Setting up a coding agent, for someone who has never done it
+- **Settings → Command line and MCP is one button per tool.** Set it up for me installs Claude Code
+  or OpenCode, connects GitPilot to it and checks the connection, with each step in plain words and
+  a tick, a spinner or a cross beside it. The commands are still there, under Show what ran, and
+  open by themselves when a step fails.
+- **It checks that it works.** The last step starts GitPilot the way the agent will and asks it for
+  your repositories: "It answered, and can see your 9 repositories."
+- **Signing in to Claude is a step**, with a Sign in button, instead of something to find out about
+  later.
+- **Linux without Node.js gets the one command for your distribution** (pacman, apt, dnf, zypper, apk)
+  with a Copy button and Check again. GitPilot still never runs sudo for you.
+- **Long installs say what they're doing** ("Downloading and installing Claude Code with npm… this
+  usually takes a minute or two") instead of a spinner on its own.
+- **A failure GitPilot recognises says what to do next**: npm not allowed to write its global folder,
+  no internet, a full disk, a timeout, a program the running GitPilot can't see yet, too old a Node.js.
+- **Add a server starts from a short list** (files in a folder, library docs, a web browser, memory,
+  step-by-step thinking) and takes **one argument per field**, so a folder with a space in its name
+  works now.
+- **OpenCode's configuration file opens from GitPilot**, since OpenCode has no command for removing
+  a server.
+- The servers each tool knows, Add a server and GitPilot's own tools are under Advanced.
+
+## 0.8.6-1 — 2026-12-10 (pre-release)
+
+The first fixes from using `gitpilot mcp` from a real coding agent. A pre-release: it is never
+offered as an in-app update unless Settings → Updates → pre-releases is on, and then as a download.
+The simpler, beginner-friendly setup page planned for 0.8.6 is not in this one yet.
+
+### Who wrote it
+- **A commit that talks about an agent is no longer credited to it.** Agent credit came from the
+  product's name anywhere in the message, so "install Claude Code" or "fix the Copilot parser"
+  made a person's commit an agent's. Now only credit lines count (`Co-authored-by:`,
+  `Generated with …`), as well as the author's name and address. Repositories that write about
+  these tools — GitPilot's own among them — read correctly again, in Files → Who wrote it and in
+  the MCP server's `file_credits`.
+- **A path that isn't there says so** ("No such file") instead of "Not committed yet", so a typo
+  no longer looks like a brand-new file.
+
+### GitPilot as an MCP server
+- **One rule for every tool that takes a file:** `file_timeline` and `file_credits` now refuse
+  sensitive files (`.env`, keys) and paths outside the repository, as `file_diff` already did.
+
+### Releases
+- Tags with a pre-release part (`v0.8.6-1`) are published as GitHub pre-releases, so the updater,
+  which only reads the newest full release, never offers them. The Arch package names such a
+  version `0.8.6_1`, since pacman's versions can't hold a hyphen.
+
 ## 0.8.5 — 2026-12-09
 
 ### Setting the coding tools up, for real

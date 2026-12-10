@@ -4,7 +4,7 @@ import { useStore } from "@/store/AppStore";
 import { cx } from "./cx";
 
 /** Moments that get a one-time explanation. */
-export type TipId = "stage" | "commit" | "publish" | "conflict" | "detached" | "pullRequest";
+export type TipId = "stage" | "commit" | "publish" | "conflict" | "detached" | "pullRequest" | "mcp";
 
 /** Whether a tip should show: tips are on and this one wasn't closed. */
 export function useTip(id: TipId): { show: boolean; dismiss: () => void } {

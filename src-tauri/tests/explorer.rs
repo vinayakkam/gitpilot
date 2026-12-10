@@ -304,6 +304,12 @@ async fn a_file_blame_cannot_answer_for_says_why_rather_than_failing() {
         Some(AttributionGap::Missing)
     );
 
+    // A path that is nowhere -- a typo -- is not a brand-new file.
+    assert_eq!(
+        r.file_attribution("does/not/exist.md").await.unwrap().gap,
+        Some(AttributionGap::NotFound)
+    );
+
     // And a file that blame can answer for still has no gap at all.
     write(&root, "kept.md", "one\ntwo\n");
     let ok = r.file_attribution("kept.md").await.unwrap();
