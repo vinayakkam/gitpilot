@@ -249,6 +249,25 @@ async fn what_it_refuses_it_tells_the_agent_rather_than_failing_the_call() {
     assert!(err);
     assert!(text.contains("sensitive"), "{text}");
 
+    // Every tool that takes a file path applies the same rule.
+    for name in ["file_timeline", "file_credits"] {
+        let (text, err) = tool(&w, name, json!({ "repo": w.id, "path": ".env" })).await;
+        assert!(err, "{name}: {text}");
+        assert!(text.contains("sensitive"), "{name}: {text}");
+        let (text, err) = tool(&w, name, json!({ "repo": w.id, "path": "../outside" })).await;
+        assert!(err, "{name}: {text}");
+    }
+
+    // A typo is said to be nowhere, not "not committed yet".
+    let (text, err) = tool(
+        &w,
+        "file_credits",
+        json!({ "repo": w.id, "path": "no/such/file.rs" }),
+    )
+    .await;
+    assert!(!err, "{text}");
+    assert!(text.contains("notFound"), "{text}");
+
     let (text, err) = tool(
         &w,
         "file_diff",

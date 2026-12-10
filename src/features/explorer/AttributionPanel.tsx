@@ -32,6 +32,10 @@ const GAPS: Record<AttributionGap, { title: string; body: string }> = {
     title: "Not in the working tree",
     body: "Git is tracking this file, but it isn't on disk any more. Restore or check it out to see who wrote it.",
   },
+  notFound: {
+    title: "No such file",
+    body: "There's nothing at this path: not on disk, not staged and not in the last commit. Check the name.",
+  },
   binary: {
     title: "Not a text file",
     body: "Credit is worked out line by line, and this file has no lines. Its history is still in the History tab.",

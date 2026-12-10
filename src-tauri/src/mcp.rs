@@ -346,13 +346,7 @@ async fn call(state: &AppState, params: &Value) -> Result<String, Fault> {
         }
         "file_diff" => {
             let (_, _, root) = resolve(state, args)?;
-            let file = text_arg(args, "path")?;
-            crate::git::validate::rel_path(file)?;
-            if crate::ai::is_sensitive(file) {
-                return Err(bad(
-                    "That file looks sensitive (keys, .env files…), so GitPilot doesn't hand it to an agent.",
-                ));
-            }
+            let file = file_arg(args)?;
             let staged = args
                 .get("staged")
                 .and_then(|v| v.as_bool())
@@ -428,7 +422,7 @@ async fn call(state: &AppState, params: &Value) -> Result<String, Fault> {
         }
         "file_timeline" => {
             let (_, _, root) = resolve(state, args)?;
-            let file = text_arg(args, "path")?;
+            let file = file_arg(args)?;
             let r = Repo {
                 git: &git,
                 path: &root,
@@ -437,7 +431,7 @@ async fn call(state: &AppState, params: &Value) -> Result<String, Fault> {
         }
         "file_credits" => {
             let (_, _, root) = resolve(state, args)?;
-            let file = text_arg(args, "path")?;
+            let file = file_arg(args)?;
             let r = Repo {
                 git: &git,
                 path: &root,
@@ -447,6 +441,19 @@ async fn call(state: &AppState, params: &Value) -> Result<String, Fault> {
         _ => return Err(Fault::Unknown(name.to_string())),
     };
     Ok(cap(text))
+}
+
+/// The `path` argument of a tool that reads one file: relative to the repository, no `..`, and
+/// never a sensitive file. One rule for every such tool, so none of them is the way round another.
+fn file_arg(args: &Value) -> Result<&str, Fault> {
+    let file = text_arg(args, "path")?;
+    crate::git::validate::rel_path(file)?;
+    if crate::ai::is_sensitive(file) {
+        return Err(bad(
+            "That file looks sensitive (keys, .env files…), so GitPilot doesn't hand it to an agent.",
+        ));
+    }
+    Ok(file)
 }
 
 async fn list_repositories(state: &AppState, git: &Git) -> Result<String, Fault> {
