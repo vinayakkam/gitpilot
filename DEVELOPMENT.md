@@ -4,10 +4,12 @@
 
 - **Phase:** 6 — reliability and refinement (implemented on Linux and Windows; Windows verified by the user)
 - **Overall:** core Git workflow, branches, remotes, sync, AI provider integration, Claude Code integration and settings are implemented and verified on Linux against real repositories. Linux packages (deb, AppImage) build and launch.
-- **Current working area:** none open — 0.8.5 released (session 19). Next is Windows hands-on for 0.8.5, then 0.9.0.
+- **Current working area:** 0.8.6 planned, not started (session 20): the MCP server's bugs (Known issues #24) and a
+  simpler, beginner-friendly installer page — see plan.md → 0.8.6. Also still open: Windows hands-on for 0.8.5.
 - **Most recently completed:** v0.8.5 (session 19, released 2026-12-09, PR #27) — the coding-tools setup switched on, `gitpilot mcp` (GitPilot as a read-only MCP server), npm 12's skipped install scripts handled, OpenCode's missing `mcp remove`, silent overwrite and older config layout handled, the `.cmd` shim bypassed on Windows. Before that: v0.8.3 (session 18) — the same feature merged switched off. Before that: v0.8.2 (session 18) — Graph removed; the Command line and MCP framework reframed around installing Claude Code, OpenCode and the user's MCP servers (still read-only, 0.8.5 does the writing); pre-releases with upgrade and downgrade. Before that: v0.8.1 (session 17) — “Who wrote it” answering instead of failing on files blame can't speak for, a new tree layout for Graph (nested wedges, so limbs cannot cross), the file timeline rebuilt as a timeline, Remove agent credits, Settings → Appearance arranging the sidebar, and a read-only Command line and MCP page for 0.8.5. Before that: v0.8.0 (session 16) — remote control that asks before it changes anything (per-command permissions, a 30 s wait, rate limits, an activity log, a written threat model), remote control between two computers, a file explorer with Open in editor, every file's evolution across commits, a zoomable commit graph, and Antigravity detection. Before that: v0.7.3 (session 15d) — a faster repository list and a redesigned phone app. Before that: v0.7.2 (session 15) — the phone app's endless refresh loop (a new Relay was built every time the computer's name was recorded, resetting and refetching for ever), taps dropped during a background refresh, and Forget on the phone now unpairing it on the computer too. Before that: v0.7.1 (session 15) — pairing that survives a restart (channel derived from the key), several computers in one phone app, a green dot for whether GitPilot is running, and a roomier, self-refreshing phone UI. Before that: v0.7.0 (session 15) — remote control from a paired phone: sealed envelopes over a relay the user owns, QR pairing with no account or token, nine allowed commands onto the app's own functions, Settings → Remote control, and an installable phone app at olittechnologies.co.in/remote/. **Paired and driven from a real phone by the user.** Before that: v0.6.1 (session 14) — fun mode rebuilt: animated, themed scenes that wait for the real result and play a failure (rope snaps, car rolls back and the pusher falls, dog trips, stamp smudges FAILED); heavy push car; thrown ball with a dog that runs. Before that: v0.6.0 (session 13, released) — pull request line comments, suggested changes, replies, ready for review, reviewers, labels, re-run failed checks; background fetch password notice and desktop notifications; small UI overhaul; fun mode. Before that: v0.5.1 (session 12, not released) — auto-fetch every minute by default (15 s and 30 s options), pull request check/review notices, line comments on the PR diff, all PR comments (paged), File or folder in advanced search, one Recover list with backups, focus back after dialogs, keyboard tests. Before that: v0.5.0 (session 11, merged to main as PR #5) — Arch in-app updates through pacman, pull request review + merge, issues, GitHub sign-in for HTTPS git, Recover (reflog), history content search, auto-fetch, editors/terminal/merge tool, beginner tips, large-repo speed, accessibility pass. Before that: v0.4.5 (session 10) — multiple windows, worktrees, submodules, Git LFS, commit signing + Verified, OpenCode in the Assistant; checks gate the installer builds. Before that: v0.4.2 (session 9, released as `v0.4.2`) — GitHub sign-in, clone from your repository list, pull requests (list with checks, create, check out), AI explain, AI pull request descriptions, AI conflict help. Before that: v0.4.0 — Batches A–C: everyday Git (amend, undo, tags, stash selected files, discard hunks/lines, auto-refresh), understanding code (blame, commit graph, compare any refs, image previews), conflicts and history (conflict resolver, edit commits, reset with backups) (session 8). Before that: v0.3.1 — readable update notes, Add to .gitignore (session 7)
 - **Windows:** verified by the user on a real Windows machine (2026-10-21, all features working); this environment still can't build for Windows
-- **Immediate next task:** use 0.8.5 on a real Windows machine (Known issues #22): Settings → Command line and MCP
+- **Immediate next task:** 0.8.6 — fix the false agent credits in `git/attribution.rs::agent_for` (Known issues #24),
+  then the rest of plan.md → 0.8.6. Alongside: use 0.8.5 on a real Windows machine (Known issues #22): Settings → Command line and MCP
   on a machine without Node, Install it (winget, then npm), Add GitPilot, and an agent asking `list_repositories`.
   Then click 0.8.5 through on Linux in the running app. 0.9.0 drops the 0.8.0 and 0.8.1 pictures from the website's
   GitPilot page (the user asked for that then, not before). Still open: the hands-on checks in Known issues #15, #17
@@ -96,6 +98,15 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
 - [~] Documentation and release preparation (README, CLAUDE.md, INSTALL.md, CHANGELOG, this file; CI builds installers and releases on tags; update packages are signed, installers are not — no code-signing certificate)
 
 ## Work log
+
+### Session 20 — 2026-12-10 (0.8.6 planned)
+
+- User: test the installed GitPilot MCP. Called all six tools from Claude Code against the registered repositories,
+  then the refusal paths. Findings in Known issues #24.
+- User: document it under 0.8.6, together with simplifying the MCP installer and making it beginner friendly.
+  plan.md → 0.8.6 written; no code changed.
+- **Next:** fix `agent_for` first (regression test with a body that only mentions Claude Code), then the
+  `NotFound` gap and the shared path rule, then the installer page.
 
 ### Session 19 — 2026-12-09 (v0.8.5, branch `release/0.8.5`)
 
@@ -559,6 +570,21 @@ space can't be typed there.
 23. **Pre-releases have not been exercised against a real pre-release** (session 18): `newer_than` and `newest_of` are
 unit-tested, including a beta against the release it leads to, but no pre-release has ever been published for GitPilot,
 so the switch has not seen a live one.
+
+24. **`gitpilot mcp` used from a real Claude Code session — what it found** (session 20, to fix in 0.8.6; plan.md has
+the plan). Installed 0.8.5, nine repositories registered. Every tool answered correctly, and `.env`, absolute paths,
+`-`-leading branches and unknown repositories were refused with readable messages. Wrong or uneven:
+- **False agent credits.** `agent_for` matches bare product names (`"claude code"`, `"copilot"`, `"windsurf"`,
+  `"antigravity"`, `"chatgpt"`, `"openhands"`, `"opendevin"`, `"codeium"`) anywhere in the message, so
+  `e6cd843`, which only says "install Claude Code", credits all 600 lines of `src-tauri/src/mcp.rs` to Claude Code.
+  Affects Files → Who wrote it in the app as well as `file_credits`. Known issue #18's "reads as entirely human" is
+  therefore not true of GitPilot's own repository today.
+- **A path that doesn't exist** gets `"gap": "untracked"` from `file_credits` (`attribution_gap` never reaches the
+  `Missing` check when the path is in neither the index nor `HEAD`).
+- **`file_timeline` and `file_credits` don't apply `ai::is_sensitive`**; only `file_diff` does. No contents leak
+  (subjects and line counts only), but the rule is uneven.
+- Not exercised live: `../` paths. Claude Code's own auto-mode blocked the call before it reached GitPilot;
+  `tests/mcp_server.rs` covers it.
 
 ## Roadmap (agreed with the user, 2026-10-21)
 
