@@ -128,6 +128,7 @@ pub fn run() {
             commands::extend::extend_mcp_add,
             commands::extend::extend_mcp_remove,
             commands::extend::extend_register_self,
+            commands::extend::extend_check_self,
             commands::history::credit_scan,
             commands::history::credit_strip,
             commands::changes::tree_list,

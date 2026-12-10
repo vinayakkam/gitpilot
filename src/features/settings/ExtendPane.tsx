@@ -1,8 +1,11 @@
-import { useCallback, useState } from "react";
-import { CircleCheck, CircleDashed, Download, Plug, Plus, Trash2 } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, Plug, Plus, RefreshCw, Trash2, Wand2 } from "lucide-react";
 import type { AppError } from "@/bindings/AppError";
+import type { ClaudeAuthStatus } from "@/bindings/ClaudeAuthStatus";
 import type { CodingTool } from "@/bindings/CodingTool";
 import type { InstallReport } from "@/bindings/InstallReport";
+import type { NodeHint } from "@/bindings/NodeHint";
 import type { PlanStep } from "@/bindings/PlanStep";
 import type { ToolStatus } from "@/bindings/ToolStatus";
 import { Button } from "@/components/ui/Button";
@@ -10,6 +13,7 @@ import { Field, Input } from "@/components/ui/Field";
 import { IconButton } from "@/components/ui/IconButton";
 import { Badge, ErrorNotice } from "@/components/ui/Misc";
 import { Spinner } from "@/components/ui/Spinner";
+import { Tip } from "@/components/ui/Tip";
 import { api } from "@/lib/api";
 import { toAppError } from "@/lib/errors";
 import { openLink } from "@/lib/links";
@@ -68,27 +72,302 @@ function Done({ steps }: { steps: InstallReport[] }) {
   );
 }
 
-/** One coding tool: whether it is here, what it knows about, and the buttons that change that. */
-function Tool({ tool, serverName, onChanged }: { tool: ToolStatus; serverName: string; onChanged: () => void }) {
+/**
+ * The commands behind a setup, folded away: a beginner reads the steps, and anyone who wants to
+ * finish a half-done install by hand still has every command exactly as it ran. Open by itself
+ * when something failed, because then the output is the useful part.
+ */
+function WhatRan({ steps }: { steps: InstallReport[] }) {
+  if (steps.length === 0) return null;
+  const failed = steps.some((s) => !s.ok);
+  return (
+    <details className="text-sm" open={failed}>
+      <summary className="cursor-default text-muted hover:text-text">Show what ran</summary>
+      <div className="mt-2">
+        <Done steps={steps} />
+      </div>
+    </details>
+  );
+}
+
+type StepState = "done" | "todo" | "working" | "failed" | "you";
+type StepId = "install" | "signIn" | "add" | "check";
+
+const STATE_LABEL: Record<StepState, string> = {
+  done: "Done",
+  todo: "Not done yet",
+  working: "Working on it",
+  failed: "Didn't work",
+  you: "Needs you",
+};
+
+/** Shape and colour both say it: status is never colour alone. */
+function StepIcon({ state }: { state: StepState }) {
+  switch (state) {
+    case "done":
+      return <CircleCheck size={16} aria-hidden className="text-success" />;
+    case "working":
+      return <Spinner size={14} className="m-px text-accent-text" />;
+    case "failed":
+      return <CircleX size={16} aria-hidden className="text-danger" />;
+    case "you":
+      return <CircleAlert size={16} aria-hidden className="text-warning" />;
+    default:
+      return <CircleDashed size={16} aria-hidden className="text-faint" />;
+  }
+}
+
+/** Whether Claude Code is signed in, asked only once it is installed. */
+function useClaudeAuth(enabled: boolean) {
+  const [auth, setAuth] = useState<ClaudeAuthStatus | null>(null);
+  const reload = useCallback(() => {
+    if (!enabled) return;
+    api.claudeAuthStatus().then(setAuth, () => setAuth(null));
+  }, [enabled]);
+  useEffect(reload, [reload]);
+  return { auth, reload };
+}
+
+/**
+ * One coding tool, set up from nothing to "your agent can see your repositories" with one
+ * button. The steps are the ones a beginner would otherwise have to know about: install it,
+ * sign in, connect GitPilot, and check that the connection answers.
+ */
+function Setup({ tool, npm, windows, onChanged }: { tool: ToolStatus; npm: boolean; windows: boolean; onChanged: () => void }) {
   const { notify } = useStore();
-  const [busy, setBusy] = useState<"install" | "register" | string | null>(null);
-  const [steps, setSteps] = useState<InstallReport[]>([]);
+  const [running, setRunning] = useState<StepId | null>(null);
+  const [failed, setFailed] = useState<StepId | null>(null);
+  const [checked, setChecked] = useState<InstallReport | null>(null);
+  const [reports, setReports] = useState<InstallReport[]>([]);
+  const [error, setError] = useState<AppError | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const isClaude = tool.tool === "claudeCode";
+  const { auth, reload: reloadAuth } = useClaudeAuth(isClaude && tool.installed);
+
+  const state = (id: StepId, done: boolean): StepState =>
+    running === id ? "working" : failed === id ? "failed" : done ? "done" : "todo";
+
+  const blocked = !tool.installed && !npm && !windows; // Linux without Node: the card above says what to do
+  const signedIn = auth?.loggedIn === true;
+  const everythingDone = tool.installed && tool.hasGitpilot && !!checked?.ok;
+
+  const setUp = async (onlyCheck = false) => {
+    setError(null);
+    setFailed(null);
+    setReports([]);
+    const all: InstallReport[] = [];
+    const stage = async (id: StepId, job: () => Promise<InstallReport[] | InstallReport>) => {
+      setRunning(id);
+      try {
+        const out = await job();
+        const list = Array.isArray(out) ? out : [out];
+        all.push(...list);
+        setReports([...all]);
+        if (list.every((r) => r.ok)) return true;
+        setFailed(id);
+        return false;
+      } catch (e) {
+        setError(toAppError(e));
+        setFailed(id);
+        return false;
+      }
+    };
+    let ok = true;
+    if (!onlyCheck && !tool.installed) ok = await stage("install", () => api.extendInstall(tool.tool));
+    if (ok && !onlyCheck && !tool.hasGitpilot) ok = await stage("add", () => api.extendRegisterSelf(tool.tool));
+    if (ok) {
+      ok = await stage("check", async () => {
+        const r = await api.extendCheckSelf();
+        setChecked(r);
+        return r;
+      });
+    }
+    setRunning(null);
+    notify(
+      ok
+        ? { tone: "success", title: `${tool.label} is connected to GitPilot` }
+        : { tone: "error", title: `${tool.label}: setting up stopped`, body: "The step with a cross says what went wrong." },
+    );
+    if (isClaude) reloadAuth();
+    onChanged();
+  };
+
+  const signIn = async () => {
+    setSigningIn(true);
+    try {
+      await api.claudeLogin();
+    } catch (e) {
+      setError(toAppError(e));
+      setSigningIn(false);
+    }
+  };
+
+  const steps: { id: StepId; title: string; hint?: string; state: StepState; action?: ReactNode }[] = [
+    {
+      id: "install",
+      title: `Install ${tool.label}`,
+      hint: tool.installed
+        ? tool.version
+          ? `Installed, version ${tool.version}.`
+          : "Installed."
+        : windows && !npm
+          ? "For your user only. Node.js comes first, with winget — Windows’ own installer."
+          : "For your user only, with npm. Nothing system-wide changes.",
+      state: state("install", tool.installed),
+    },
+  ];
+  if (isClaude) {
+    steps.push({
+      id: "signIn",
+      title: "Sign in to your Claude account",
+      hint: !tool.installed
+        ? "After it’s installed."
+        : signedIn
+          ? `Signed in${auth?.method ? ` (${auth.method})` : ""}.`
+          : signingIn
+            ? "Finish signing in in the terminal that opened, then press Check again."
+            : "Claude Code asks for this the first time; you can do it now.",
+      state: !tool.installed ? "todo" : signedIn ? "done" : "you",
+      action:
+        tool.installed && !signedIn ? (
+          <span className="flex gap-1.5">
+            <Button size="sm" onClick={() => void signIn()}>
+              Sign in
+            </Button>
+            {signingIn && (
+              <Button size="sm" variant="ghost" icon={<RefreshCw size={12} />} onClick={reloadAuth}>
+                Check again
+              </Button>
+            )}
+          </span>
+        ) : undefined,
+    });
+  }
+  steps.push(
+    {
+      id: "add",
+      title: `Connect GitPilot to ${tool.label}`,
+      hint: tool.hasGitpilot
+        ? `${tool.label} knows GitPilot as “gitpilot”.`
+        : "So it can ask GitPilot about your repositories. GitPilot can only read; it never changes anything for an agent.",
+      state: state("add", tool.hasGitpilot),
+    },
+    {
+      id: "check",
+      title: "Check that it works",
+      hint: checked ? checked.output : "GitPilot starts itself the way the agent will and asks it a question.",
+      state: state("check", !!checked?.ok),
+    },
+  );
+
+  const chip = everythingDone ? (
+    <Badge tone="success">Ready</Badge>
+  ) : tool.installed ? (
+    <Badge tone="warning">Partly set up</Badge>
+  ) : (
+    <Badge>Not set up</Badge>
+  );
+
+  return (
+    <div className="flex flex-col gap-3 rounded border border-border p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Plug size={15} aria-hidden className="text-muted" />
+        <span className="text-base font-medium">{tool.label}</span>
+        {chip}
+        <span className="flex-1" />
+        <Button size="sm" variant="ghost" onClick={() => void openLink(tool.docs)}>
+          Its own instructions
+        </Button>
+      </div>
+
+      <ol className="flex flex-col gap-2" aria-label={`Setting up ${tool.label}`}>
+        {steps.map((st) => (
+          <li key={st.id} className="flex items-start gap-2.5">
+            <span className="mt-0.5 flex w-4 shrink-0 justify-center">
+              <StepIcon state={st.state} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-base">
+                {st.title}
+                <span className="sr-only">: {STATE_LABEL[st.state]}</span>
+              </span>
+              {st.hint && <span className="block text-sm text-muted">{st.hint}</span>}
+            </span>
+            {st.action}
+          </li>
+        ))}
+      </ol>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {tool.installed && tool.hasGitpilot ? (
+          <Button size="sm" variant={everythingDone ? "ghost" : "primary"} icon={<RefreshCw size={13} />} loading={running === "check"} disabled={running !== null} onClick={() => void setUp(true)}>
+            {checked ? "Check again" : "Check it works"}
+          </Button>
+        ) : (
+          <Button size="sm" variant="primary" icon={<Wand2 size={13} />} loading={running !== null} disabled={running !== null || blocked} onClick={() => void setUp()}>
+            {tool.installed ? "Finish setting up" : "Set it up for me"}
+          </Button>
+        )}
+        {blocked && <span className="text-sm text-muted">Install Node.js first — see above.</span>}
+      </div>
+
+      {error && <ErrorNotice error={error} compact />}
+      <WhatRan steps={reports} />
+    </div>
+  );
+}
+
+/**
+ * Linux without npm. GitPilot doesn't run sudo, so it says the one command for this
+ * distribution and checks again when asked, rather than "use your package manager".
+ */
+function NodeFirst({ hint, onRecheck }: { hint: NodeHint | null; onRecheck: () => void }) {
+  const { notify } = useStore();
+  const copy = (text: string) =>
+    writeText(text).then(
+      () => notify({ tone: "success", title: "Copied" }),
+      () => notify({ tone: "error", title: "Couldn't copy", body: text }),
+    );
+  return (
+    <div className="flex flex-col gap-2 rounded border border-border p-3">
+      <p className="text-base font-medium">First, install Node.js</p>
+      <p className="text-sm text-muted">
+        Claude Code and OpenCode run on Node.js, and it isn’t on this computer yet. Installing it needs your password, so GitPilot leaves it to
+        you: run this once in a terminal{hint ? ` on ${hint.distro}` : ""}, then press Check again.
+      </p>
+      {hint ? (
+        <div className="flex items-center gap-2">
+          <code className="selectable min-w-0 flex-1 truncate rounded bg-surface-2 px-2 py-1 font-mono text-sm">{hint.command}</code>
+          <Button size="sm" icon={<Copy size={12} />} onClick={() => void copy(hint.command)}>
+            Copy
+          </Button>
+        </div>
+      ) : (
+        <Button size="sm" variant="ghost" className="self-start" onClick={() => void openLink("https://nodejs.org/en/download")}>
+          Get Node.js from nodejs.org
+        </Button>
+      )}
+      <Button size="sm" className="self-start" icon={<RefreshCw size={12} />} onClick={onRecheck}>
+        Check again
+      </Button>
+    </div>
+  );
+}
+
+/** What one tool already knows about, for the Advanced section. */
+function ToolServers({ tool, onChanged }: { tool: ToolStatus; onChanged: () => void }) {
+  const { notify } = useStore();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [done, setDone] = useState<InstallReport[]>([]);
   const [error, setError] = useState<AppError | null>(null);
 
-  const run = async (what: "install" | "register" | string, job: () => Promise<InstallReport[] | InstallReport>) => {
-    setBusy(what);
+  const remove = async (name: string) => {
+    setBusy(name);
     setError(null);
-    setSteps([]);
     try {
-      const out = await job();
-      const list = Array.isArray(out) ? out : [out];
-      setSteps(list);
-      const ok = list.every((s) => s.ok);
-      notify(
-        ok
-          ? { tone: "success", title: `${tool.label}: done` }
-          : { tone: "error", title: `${tool.label}: that didn't finish`, body: "The steps below say how far it got." },
-      );
+      const r = await api.extendMcpRemove(tool.tool, name);
+      setDone([r]);
+      notify(r.ok ? { tone: "success", title: `“${name}” taken out of ${tool.label}` } : { tone: "error", title: "That didn't work", body: "What it said is below." });
       onChanged();
     } catch (e) {
       setError(toAppError(e));
@@ -98,113 +377,51 @@ function Tool({ tool, serverName, onChanged }: { tool: ToolStatus; serverName: s
   };
 
   return (
-    <div className="flex flex-col gap-2.5 rounded border border-border p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Plug size={15} aria-hidden className="text-muted" />
-        <span className="text-base font-medium">{tool.label}</span>
-        {tool.installed ? (
-          <span className="flex items-center gap-1.5 text-sm text-success">
-            <CircleCheck size={14} aria-hidden />
-            Installed{tool.version ? ` · ${tool.version}` : ""}
-          </span>
-        ) : (
-          <span className="flex items-center gap-1.5 text-sm text-muted">
-            <CircleDashed size={14} aria-hidden />
-            Not installed
-          </span>
-        )}
-        <span className="flex-1" />
-        <Button size="sm" variant="ghost" onClick={() => void openLink(tool.docs)}>
-          Its own instructions
-        </Button>
-        {!tool.installed && (
-          <Button
-            size="sm"
-            icon={<Download size={14} />}
-            loading={busy === "install"}
-            disabled={busy !== null}
-            onClick={() => void run("install", () => api.extendInstall(tool.tool))}
-          >
-            Install it
-          </Button>
-        )}
-        {tool.installed && !tool.hasGitpilot && (
-          <Button
-            size="sm"
-            icon={<Plus size={14} />}
-            loading={busy === "register"}
-            disabled={busy !== null}
-            onClick={() => void run("register", () => api.extendRegisterSelf(tool.tool))}
-          >
-            Add GitPilot
-          </Button>
-        )}
-      </div>
-
-      {!tool.installed && (
-        <p className="text-sm text-muted">
-          GitPilot will install it with npm, for your user only — and Node.js first, on Windows, if you haven’t got
-          it.
-        </p>
-      )}
-
+    <div className="flex flex-col gap-1.5">
+      <p className="text-sm font-medium text-muted">MCP servers {tool.label} knows about</p>
       {tool.path && (
         <code className="truncate font-mono text-xs text-faint" title={tool.path}>
           {tool.path}
         </code>
       )}
-
-      <div>
-        <p className="text-sm font-medium text-muted">MCP servers it knows about</p>
-        {tool.servers.length === 0 ? (
-          <p className="mt-1 text-base text-muted">
-            {tool.installed ? "None yet." : `Nothing to read until ${tool.label} is installed.`}
-          </p>
-        ) : (
-          <ul className="mt-1 flex flex-col gap-1">
-            {tool.servers.map((s) => (
-              <li key={s.name} className="group flex flex-wrap items-center gap-2">
-                <span className="text-base">{s.name}</span>
-                {s.isGitpilot && <Badge tone="accent">GitPilot</Badge>}
-                <code className="min-w-0 flex-1 truncate font-mono text-xs text-faint" title={s.command}>
-                  {s.command || s.kind}
-                </code>
-                {tool.canRemove && (
-                  <IconButton
-                    label={`Take ${s.name} out of ${tool.label}`}
-                    icon={<Trash2 size={13} />}
-                    size="sm"
-                    disabled={busy !== null}
-                    onClick={() => void run(s.name, () => api.extendMcpRemove(tool.tool, s.name))}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {tool.config && (
-          <p className="mt-1 text-sm text-faint">
-            Read from <code className="font-mono text-xs">{tool.config}</code>
-            {tool.configExists ? "" : " (not there yet)"}
-          </p>
-        )}
-        {!tool.canRemove && tool.servers.length > 0 && (
-          <p className="mt-1 text-sm text-muted">
-            {tool.label} has no command for taking a server out, and GitPilot doesn’t edit its file. To remove one,
-            delete its entry under “mcp” in that file.
-          </p>
-        )}
-      </div>
-
-      {tool.hasGitpilot && (
-        <p className="text-base text-success">
-          {tool.label} has GitPilot as the server “{serverName}”.
+      {tool.servers.length === 0 ? (
+        <p className="text-base text-muted">{tool.installed ? "None yet." : `Nothing to read until ${tool.label} is installed.`}</p>
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {tool.servers.map((s) => (
+            <li key={s.name} className="group flex flex-wrap items-center gap-2">
+              <span className="text-base">{s.name}</span>
+              {s.isGitpilot && <Badge tone="accent">GitPilot</Badge>}
+              <code className="min-w-0 flex-1 truncate font-mono text-xs text-faint" title={s.command}>
+                {s.command || s.kind}
+              </code>
+              {tool.canRemove && (
+                <IconButton
+                  label={`Take ${s.name} out of ${tool.label}`}
+                  icon={<Trash2 size={13} />}
+                  size="sm"
+                  disabled={busy !== null}
+                  onClick={() => void remove(s.name)}
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {tool.config && (
+        <p className="text-sm text-faint">
+          Read from <code className="font-mono text-xs">{tool.config}</code>
+          {tool.configExists ? "" : " (not there yet)"}
         </p>
       )}
-
+      {!tool.canRemove && tool.servers.length > 0 && (
+        <p className="text-sm text-muted">
+          {tool.label} has no command for taking a server out, and GitPilot doesn’t edit its file. To remove one, delete its entry under “mcp” in
+          that file.
+        </p>
+      )}
       {error && <ErrorNotice error={error} compact />}
-      <Done steps={steps} />
-      {steps.length === 0 && <Plan steps={tool.plan} label="What GitPilot will do" />}
+      <WhatRan steps={done} />
     </div>
   );
 }
@@ -316,9 +533,10 @@ function AddServer({ tools, onChanged }: { tools: ToolStatus[]; onChanged: () =>
 /**
  * Settings → Command line and MCP.
  *
- * Installs Claude Code and OpenCode (with Node.js first, on Windows), and sets up the MCP
- * servers either of them should talk to — GitPilot itself included. Every button says what it
- * will run before it runs it, and shows the command afterwards.
+ * Built for someone who has never heard of npm or MCP: one card per coding tool with a single
+ * "Set it up for me", the steps in plain words, and the commands folded under "Show what ran".
+ * Everything for people who already know -- the servers each tool knows, adding one, what
+ * GitPilot offers an agent -- is under Advanced.
  */
 export function ExtendPane() {
   const status = useAsync(() => api.extendStatus(), []);
@@ -332,39 +550,46 @@ export function ExtendPane() {
     <div className="flex flex-col gap-5">
       <PaneHeader
         title="Command line and MCP"
-        description="The coding tools on this machine, the MCP servers they talk to, and GitPilot as one of them."
+        description="Let a coding agent such as Claude Code or OpenCode ask GitPilot about your repositories: what changed, what a commit did, who wrote a file. GitPilot installs the agent and connects it for you."
       />
 
-      {!s.npm && (
-        <p className="text-base text-muted">
-          npm isn’t here, and that is how GitPilot will install these tools.{" "}
-          {s.windows
-            ? "Installing one will install Node.js first, with winget."
-            : "Install Node.js with your distribution’s package manager, or from nodejs.org."}
-        </p>
-      )}
+      <Tip id="mcp" title="What is MCP?">
+        It’s how a coding agent talks to other programs. Once GitPilot is connected, the agent can ask it questions instead of guessing from
+        raw git output. GitPilot only answers; it never changes anything on an agent’s behalf.
+      </Tip>
 
-      <Group title="The coding tools">
-        <div className="flex flex-col gap-3">
-          {s.tools.map((t) => (
-            <Tool key={t.tool} tool={t} serverName={s.serverName} onChanged={reload} />
-          ))}
+      {!s.npm && !s.windows && <NodeFirst hint={s.nodeHint} onRecheck={reload} />}
+
+      <div className="flex flex-col gap-3">
+        {s.tools.map((t) => (
+          <Setup key={t.tool} tool={t} npm={!!s.npm} windows={s.windows} onChanged={reload} />
+        ))}
+      </div>
+
+      <details className="flex flex-col gap-4">
+        <summary className="cursor-default text-base font-medium text-muted hover:text-text">Advanced</summary>
+        <div className="mt-3 flex flex-col gap-5">
+          <Group title="Servers each tool knows">
+            <div className="flex flex-col gap-4">
+              {s.tools.map((t) => (
+                <ToolServers key={t.tool} tool={t} onChanged={reload} />
+              ))}
+            </div>
+          </Group>
+          <Group
+            title="Add a server"
+            description="Say what starts it and GitPilot tells the tool, through that tool’s own MCP command rather than by editing its configuration file."
+          >
+            <AddServer tools={s.tools} onChanged={reload} />
+          </Group>
+          <Group
+            title={`GitPilot as an MCP server (“${s.serverName}”)`}
+            description="The tool starts GitPilot with “mcp” and talks to it over stdio — no window opens and nothing listens on a port. Every tool it offers only reads."
+          >
+            <Plan steps={s.mcpTools} label="What an agent can ask for" />
+          </Group>
         </div>
-      </Group>
-
-      <Group
-        title="Add a server"
-        description="Say what starts it and GitPilot tells the tool, through that tool’s own MCP command rather than by editing its configuration file."
-      >
-        <AddServer tools={s.tools} onChanged={reload} />
-      </Group>
-
-      <Group
-        title={`GitPilot as an MCP server (“${s.serverName}”)`}
-        description="So a coding agent can ask GitPilot about a repository instead of shelling out to git and parsing the output. The tool starts GitPilot with “mcp” and talks to it over stdio — no window opens and nothing listens on a port. Every tool it offers only reads."
-      >
-        <Plan steps={s.mcpTools} label="What an agent can ask for" />
-      </Group>
+      </details>
     </div>
   );
 }

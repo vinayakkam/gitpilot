@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased (0.8.6)
+
+### Setting up a coding agent, for someone who has never done it
+- **Settings → Command line and MCP is one button per tool.** Set it up for me installs Claude Code
+  or OpenCode, connects GitPilot to it and checks the connection, with each step in plain words and
+  a tick, a spinner or a cross beside it. The commands are still there, under Show what ran, and
+  open by themselves when a step fails.
+- **It checks that it works.** The last step starts GitPilot the way the agent will and asks it for
+  your repositories: "It answered, and can see your 9 repositories."
+- **Signing in to Claude is a step**, with a Sign in button, instead of something to find out about
+  later.
+- **Linux without Node.js gets the one command for your distribution** (pacman, apt, dnf, zypper, apk)
+  with a Copy button and Check again. GitPilot still never runs sudo for you.
+- The servers each tool knows, Add a server and GitPilot's own tools are under Advanced.
+
 ## 0.8.6-1 — 2026-12-10 (pre-release)
 
 The first fixes from using `gitpilot mcp` from a real coding agent. A pre-release: it is never

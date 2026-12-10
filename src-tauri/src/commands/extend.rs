@@ -63,6 +63,12 @@ pub async fn extend_register_self(
     extend::register_self(tool, &configured).await
 }
 
+/// Starts `gitpilot mcp` the way a coding tool would and asks it to list the repositories.
+#[tauri::command]
+pub async fn extend_check_self() -> AppResult<extend::InstallReport> {
+    extend::check_self().await
+}
+
 /// The path the user set for that tool in Settings, if any: it wins over PATH, as everywhere else.
 fn configured_path(state: &State<'_, AppState>, tool: extend::CodingTool) -> String {
     let s = state.settings();

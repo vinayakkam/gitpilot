@@ -2,7 +2,7 @@ import type { RepoStatus } from "@/bindings/RepoStatus";
 import { Tip, type TipId } from "@/components/ui/Tip";
 import { useStore } from "@/store/AppStore";
 
-const TIPS: Record<Exclude<TipId, "pullRequest">, { title: string; body: string }> = {
+const TIPS: Record<Exclude<TipId, "pullRequest" | "mcp">, { title: string; body: string }> = {
   conflict: {
     title: "Two changes touched the same lines",
     body: "Git couldn't combine them on its own. Open each conflicted file, keep the right version of every conflict (or both), then mark the file as resolved. Abort in the banner above puts everything back as it was.",
@@ -26,9 +26,9 @@ const TIPS: Record<Exclude<TipId, "pullRequest">, { title: string; body: string 
 };
 
 /** Which tip fits the repository's state right now, most urgent first. */
-export function tipFor(status: RepoStatus): Exclude<TipId, "pullRequest">[] {
+export function tipFor(status: RepoStatus): Exclude<TipId, "pullRequest" | "mcp">[] {
   const files = status.files;
-  const out: Exclude<TipId, "pullRequest">[] = [];
+  const out: Exclude<TipId, "pullRequest" | "mcp">[] = [];
   if (files.some((f) => f.area === "conflicted")) out.push("conflict");
   if (status.branch.detached) out.push("detached");
   if (files.some((f) => f.area === "staged")) out.push("commit");

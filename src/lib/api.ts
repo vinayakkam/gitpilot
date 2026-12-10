@@ -161,6 +161,8 @@ export const api = {
   extendMcpRemove: (tool: CodingTool, name: string) => invoke<InstallReport>("extend_mcp_remove", { tool, name }),
   /** Registers GitPilot itself with one tool, as the MCP server it offers. */
   extendRegisterSelf: (tool: CodingTool) => invoke<InstallReport>("extend_register_self", { tool }),
+  /** Starts `gitpilot mcp` as a coding tool would and asks it to list the repositories. */
+  extendCheckSelf: () => invoke<InstallReport>("extend_check_self"),
   creditScan: (id: number, base: string | null) => invoke<CreditSweep>("credit_scan", { id, base }),
   /** Rewrites those commits' messages without the credit lines. Returns the backup made first. */
   creditStrip: (id: number, base: string | null, hashes: string[], confirmedPushed: boolean) =>

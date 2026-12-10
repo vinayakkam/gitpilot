@@ -118,7 +118,7 @@ nine repositories (DEVELOPMENT.md → Known issues #24 has the evidence). All si
 safety checks held: `.env` refused, absolute paths refused, a branch starting with `-` refused, unknown
 repositories named, binary files reported as binary, a 46 KB diff returned whole.
 
-### Bugs to fix
+### Bugs to fix — **done, released in the pre-release 0.8.6-1**
 
 - **Agent credits from words, not from credits.** `agent_for` (`git/attribution.rs`) looks for
   `"claude code"`, `"copilot"`, `"windsurf"`, `"antigravity"`, `"chatgpt"`, `"openhands"`,
@@ -139,6 +139,13 @@ repositories named, binary files reported as binary, a 46 KB diff returned whole
   `file_credits` too.
 
 ### A simpler, beginner-friendly installer (Settings → Command line and MCP)
+
+**Done (session 20, not released, not clicked through in the app):** one Set it up for me per tool with a
+stepper; the check at the end (`extend_check_self`); sign-in as a step; Linux Node.js command per
+distribution (`NodeHint`) with Copy and Check again; commands under Show what ran (open when a step
+failed); plain-words header and a "What is MCP?" tip; everything else under a collapsed Advanced.
+**Still to do:** progress phases for long installs, common servers and one field per argument in Add a
+server, Open the file for OpenCode, and failures that say what to do next.
 
 Today the page is built for someone who already knows what npm, MCP and stdio are. A beginner should be
 able to get from "nothing installed" to "my agent can see my repositories" without reading a command.
