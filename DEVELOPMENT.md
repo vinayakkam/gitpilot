@@ -128,7 +128,12 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
   `COMMON_SERVERS` in `ExtendPane.tsx` (names checked with `npm view` on 2026-12-10) and per-argument fields, which
   also closes the whitespace-split note in Known issues #22; `extend_open_config` through the opener plugin's Rust
   API (not capability-scoped; the path comes from `CodingTool::config_path`, never the frontend).
-- **Next:** click the whole page through in the running app (Linux), then on Windows; then cut `v0.8.6-2` or 0.8.6.
+- PR #28 merged into main (`c590dd6`).
+- User: the release has no notes. `v0.8.6-1` was published with an empty body (notes have always been put on by
+  hand). Set its body from the new `scripts/release-notes.mjs`; the release job now publishes that file
+  (`body_path`) and the Linux job refuses a tag with no `CHANGELOG.md` section before building.
+- **Next:** click the whole page through in the running app (Linux), then on Windows; then cut `v0.8.6-2` or 0.8.6
+  (rename "Unreleased (0.8.6)" in CHANGELOG.md to the version first, or the release stops at the notes check).
 
 ### Session 19 — 2026-12-09 (v0.8.5, branch `release/0.8.5`)
 
