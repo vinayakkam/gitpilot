@@ -19,12 +19,15 @@ const writeText = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText }));
 vi.mock("@/lib/api", () => ({ api }));
 vi.mock("@/lib/links", () => ({ openLink: vi.fn() }));
+const pickFolder = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/repoFlows", () => ({ pickFolder }));
 const notify = vi.hoisted(() => vi.fn());
 vi.mock("@/store/AppStore", () => ({ useStore: () => ({ notify }) }));
 
 const status: ExtendStatus = {
   npm: "/usr/bin/npm",
   windows: false,
+  direct: false,
   nodeHint: null,
   serverName: "gitpilot",
   mcpTools: [{ what: "The last commits on a branch.", where: "gitpilot.recent_commits", editsExisting: false }],
@@ -74,6 +77,7 @@ const openAdvanced = async () => fireEvent.click(await screen.findByText("Advanc
 
 /** Fills in Add a server by hand: a name, the program, and one field per argument. */
 const fillServer = (name: string, program: string, args: string[]) => {
+  fireEvent.click(screen.getByRole("button", { name: /Custom server/ }));
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });
   fireEvent.change(screen.getByLabelText("Program"), { target: { value: program } });
   args.forEach((a, i) => {
@@ -108,7 +112,7 @@ test("set it up for me installs, connects GitPilot and checks it answers, in tha
   fireEvent.click(await screen.findByRole("button", { name: /Set it up for me/ }));
   expect((await screen.findAllByText(/can see your 3 repositories/)).length).toBeGreaterThan(0);
   expect(order).toEqual(["install", "add", "check"]);
-  expect(api.extendInstall).toHaveBeenCalledWith("openCode", expect.any(Function));
+  expect(api.extendInstall).toHaveBeenCalledWith("openCode", expect.any(Function), null);
   expect(api.extendRegisterSelf).toHaveBeenCalledWith("openCode");
   // The commands are still there, folded away.
   expect(screen.getByText("Show what ran")).toBeTruthy();
@@ -192,9 +196,15 @@ test("adding a server goes through the tool's own command", async () => {
   api.extendMcpAdd.mockResolvedValue({ what: "Tell Claude Code about “files”", ran: "claude mcp add-json files", ok: true, output: "Added" });
   render(<ExtendPane />);
   await openAdvanced();
-  fillServer("files", "npx", ["-y", "fs", "."]);
-  fireEvent.click(screen.getByRole("button", { name: /Add it/ }));
-  await waitFor(() => expect(api.extendMcpAdd).toHaveBeenCalledWith("claudeCode", { name: "files", command: "npx", args: ["-y", "fs", "."] }));
+  fillServer("fs", "npx", ["-y", "fs", "."]);
+  fireEvent.click(screen.getByRole("button", { name: /^Install$/ }));
+  await waitFor(() =>
+    expect(api.extendMcpAdd).toHaveBeenCalledWith("claudeCode", {
+      name: "fs",
+      transport: { kind: "stdio", command: "npx", args: ["-y", "fs", "."], env: [] },
+      secrets: [],
+    }),
+  );
 });
 
 test("a server can be taken back out", async () => {
@@ -207,15 +217,21 @@ test("a server can be taken back out", async () => {
 
 test("the command is shown before it is run, split into arguments", async () => {
   api.extendPlan.mockResolvedValue([
-    { what: "Tell Claude Code about “files”, with its own command", where: "claude mcp add-json files", editsExisting: false },
+    { what: "Tell Claude Code about “fs”, with its own command", where: "claude mcp add-json fs", editsExisting: false },
   ]);
   render(<ExtendPane />);
   await openAdvanced();
-  fillServer("files", "npx", ["-y", "fs", "."]);
-  fireEvent.click(screen.getByRole("button", { name: /Show the command/i }));
-  await waitFor(() => expect(screen.getByText("claude mcp add-json files")).toBeTruthy());
+  fillServer("fs", "npx", ["-y", "fs", "."]);
+  // Folded away until asked for.
+  expect(screen.queryByText("claude mcp add-json fs")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Show commands/i }));
+  await waitFor(() => expect(screen.getByText("claude mcp add-json fs")).toBeTruthy());
   // The command is split for the backend, never handed over as one string to run through a shell.
-  expect(api.extendPlan).toHaveBeenCalledWith("claudeCode", { name: "files", command: "npx", args: ["-y", "fs", "."] });
+  expect(api.extendPlan).toHaveBeenCalledWith("claudeCode", {
+    name: "fs",
+    transport: { kind: "stdio", command: "npx", args: ["-y", "fs", "."], env: [] },
+    secrets: [],
+  });
 });
 
 test("no accessibility violations", async () => {
@@ -241,29 +257,116 @@ test("an argument with a space in it stays one argument", async () => {
   api.extendMcpAdd.mockResolvedValue({ what: "Tell Claude Code about “files”", ran: "claude mcp add-json files", ok: true, output: "Added", advice: null });
   render(<ExtendPane />);
   await openAdvanced();
-  fillServer("files", "npx", ["-y", "@modelcontextprotocol/server-filesystem", "/home/ada/My Projects"]);
-  fireEvent.click(screen.getByRole("button", { name: /Add it/ }));
+  fillServer("fs", "npx", ["-y", "@modelcontextprotocol/server-filesystem", "/home/ada/My Projects"]);
+  fireEvent.click(screen.getByRole("button", { name: /^Install$/ }));
   await waitFor(() =>
     expect(api.extendMcpAdd).toHaveBeenCalledWith("claudeCode", {
-      name: "files",
-      command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-filesystem", "/home/ada/My Projects"],
+      name: "fs",
+      transport: { kind: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "/home/ada/My Projects"], env: [] },
+      secrets: [],
     }),
   );
 });
 
-test("a common server fills itself in, and asks for what only you know", async () => {
+test("a common server is a card that asks only for what you know, folder picker included", async () => {
+  api.extendMcpAdd.mockResolvedValue({ what: "Tell Claude Code about “filesystem”", ran: "claude mcp add-json filesystem", ok: true, output: "Added", advice: null });
+  pickFolder.mockResolvedValue("/home/ada/My code");
   render(<ExtendPane />);
   await openAdvanced();
-  fireEvent.change(screen.getByLabelText("Start from a common server"), { target: { value: "filesystem" } });
-  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("filesystem");
-  expect((screen.getByLabelText("Program") as HTMLInputElement).value).toBe("npx");
-  expect((screen.getByLabelText("Argument 2") as HTMLInputElement).value).toBe("@modelcontextprotocol/server-filesystem");
-  // The folder is the user's to choose, so Add it waits for it.
-  expect((screen.getByRole("button", { name: /Add it/ }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: /Files in a folder/ }));
+  // No program or argument fields: just the one thing it needs.
+  expect(screen.queryByLabelText("Program")).toBeNull();
+  const install = screen.getByRole("button", { name: /^Install$/ }) as HTMLButtonElement;
+  expect(install.disabled).toBe(true);
   expect(screen.getByText(/Fill in: The folder it may use/)).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("Argument 3"), { target: { value: "/home/ada/code" } });
-  expect((screen.getByRole("button", { name: /Add it/ }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: /Choose/ }));
+  await waitFor(() => expect((screen.getByLabelText("The folder it may use") as HTMLInputElement).value).toBe("/home/ada/My code"));
+  expect(install.disabled).toBe(false);
+  fireEvent.click(install);
+  await waitFor(() =>
+    expect(api.extendMcpAdd).toHaveBeenCalledWith("claudeCode", {
+      name: "filesystem",
+      transport: { kind: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "/home/ada/My code"], env: [] },
+      secrets: [],
+    }),
+  );
+});
+
+test("one Install adds the server to every ticked tool, with a line for each", async () => {
+  const opencode = { ...status.tools[1]!, installed: true };
+  api.extendStatus.mockResolvedValue({ ...status, tools: [status.tools[0]!, opencode] });
+  api.extendMcpAdd.mockImplementation(async (tool: string) => {
+    if (tool === "openCode") throw { kind: "invalidInput", message: "This OpenCode has no --env for “mcp add”.", detail: null };
+    return { what: "Tell Claude Code about “memory”", ran: "claude mcp add-json memory", ok: true, output: "Added", advice: null };
+  });
+  render(<ExtendPane />);
+  await openAdvanced();
+  fireEvent.click(screen.getByRole("button", { name: /Memory/ }));
+  // Both installed tools are ticked by default.
+  const ticks = within(screen.getByRole("group", { name: "Add it to" })).getAllByRole("checkbox") as HTMLInputElement[];
+  expect(ticks.map((t) => t.checked)).toEqual([true, true]);
+  fireEvent.click(screen.getByRole("button", { name: /^Install$/ }));
+  const lines = await screen.findByRole("list", { name: "What happened, per tool" });
+  await waitFor(() => expect(within(lines).getAllByRole("listitem")).toHaveLength(2));
+  expect(api.extendMcpAdd).toHaveBeenCalledTimes(2);
+  expect(within(lines).getByText("added")).toBeTruthy();
+  expect(within(lines).getByText(/no --env/)).toBeTruthy();
+  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ tone: "error" }));
+});
+
+test("a tool that isn't installed, or already has the server, can't be ticked", async () => {
+  const claude = { ...status.tools[0]!, servers: [{ name: "memory", command: "npx x", kind: "stdio", isGitpilot: false }] };
+  api.extendStatus.mockResolvedValue({ ...status, tools: [claude, status.tools[1]!] });
+  render(<ExtendPane />);
+  await openAdvanced();
+  fireEvent.click(screen.getByRole("button", { name: /Memory/ }));
+  expect(screen.getByText(/already has it/)).toBeTruthy();
+  expect(screen.getByText(/not installed/)).toBeTruthy();
+  expect((screen.getByRole("button", { name: /^Install$/ }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("a remote server with a secret header sends the secret to be masked", async () => {
+  api.extendMcpAdd.mockResolvedValue({ what: "Tell Claude Code about “docs”", ran: "claude mcp add-json docs ••••••", ok: true, output: "", advice: null });
+  render(<ExtendPane />);
+  await openAdvanced();
+  fireEvent.click(screen.getByRole("button", { name: /Custom server/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /An address/ }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "docs" } });
+  fireEvent.change(screen.getByLabelText("Address"), { target: { value: "https://docs.example/mcp" } });
+  fireEvent.click(screen.getByRole("button", { name: /Add a header/ }));
+  fireEvent.change(screen.getByLabelText("Header 1 name"), { target: { value: "Authorization" } });
+  fireEvent.change(screen.getByLabelText("Header 1 value"), { target: { value: "Bearer s3cret" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Secret" }));
+  expect((screen.getByLabelText("Header 1 value") as HTMLInputElement).type).toBe("password");
+  fireEvent.click(screen.getByRole("button", { name: /^Install$/ }));
+  await waitFor(() =>
+    expect(api.extendMcpAdd).toHaveBeenCalledWith("claudeCode", {
+      name: "docs",
+      transport: { kind: "remote", url: "https://docs.example/mcp", headers: [{ key: "Authorization", value: "Bearer s3cret" }] },
+      secrets: ["Bearer s3cret"],
+    }),
+  );
+});
+
+test("on Linux the tools install straight from their makers, without Node.js", async () => {
+  api.extendStatus.mockResolvedValue({ ...status, npm: null, direct: true });
+  api.extendInstall.mockResolvedValue([{ what: "Download OpenCode", ran: "GET https://registry.npmjs.org/…", ok: false, output: "stopped", advice: null }]);
+  render(<ExtendPane />);
+  const card = (await screen.findByRole("list", { name: "Setting up OpenCode" })).parentElement!;
+  // No "install Node.js first" card, and nothing blocked.
+  expect(screen.queryByText("First, install Node.js")).toBeNull();
+  expect(within(card).getByText(/No Node\.js needed/)).toBeTruthy();
+  expect(within(card).queryByRole("button", { name: /with npm instead/ })).toBeNull();
+  fireEvent.click(within(card).getByRole("button", { name: /Set it up for me/ }));
+  await waitFor(() => expect(api.extendInstall).toHaveBeenCalledWith("openCode", expect.any(Function), null));
+});
+
+test("with npm there too, npm is still one click away", async () => {
+  api.extendStatus.mockResolvedValue({ ...status, direct: true });
+  api.extendInstall.mockResolvedValue([{ what: "Install OpenCode", ran: "npm install -g @opencode/cli", ok: false, output: "stopped", advice: null }]);
+  render(<ExtendPane />);
+  fireEvent.click(await screen.findByRole("button", { name: /Install with npm instead/ }));
+  await waitFor(() => expect(api.extendInstall).toHaveBeenCalledWith("openCode", expect.any(Function), "npm"));
 });
 
 test("a failure GitPilot recognises says what to do next, outside the fold", async () => {

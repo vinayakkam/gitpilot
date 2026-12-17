@@ -1,15 +1,13 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, FileText, Plug, Plus, RefreshCw, Trash2, Wand2 } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, FileText, Plug, RefreshCw, Trash2, Wand2 } from "lucide-react";
 import type { AppError } from "@/bindings/AppError";
 import type { ClaudeAuthStatus } from "@/bindings/ClaudeAuthStatus";
-import type { CodingTool } from "@/bindings/CodingTool";
+import type { InstallMethod } from "@/bindings/InstallMethod";
 import type { InstallReport } from "@/bindings/InstallReport";
 import type { NodeHint } from "@/bindings/NodeHint";
-import type { PlanStep } from "@/bindings/PlanStep";
 import type { ToolStatus } from "@/bindings/ToolStatus";
 import { Button } from "@/components/ui/Button";
-import { Field, Input } from "@/components/ui/Field";
 import { IconButton } from "@/components/ui/IconButton";
 import { Badge, ErrorNotice } from "@/components/ui/Misc";
 import { Spinner } from "@/components/ui/Spinner";
@@ -19,91 +17,9 @@ import { toAppError } from "@/lib/errors";
 import { openLink } from "@/lib/links";
 import { useAsync } from "@/lib/useAsync";
 import { useStore } from "@/store/AppStore";
+import { AddServer } from "./AddServer";
+import { NextStep, Plan, WhatRan } from "./installParts";
 import { Group, PaneHeader } from "./parts";
-
-/** The steps something would take, each with the command it runs or the file it touches. */
-function Plan({ steps, label }: { steps: PlanStep[]; label: string }) {
-  if (steps.length === 0) return null;
-  return (
-    <div>
-      <p className="text-sm font-medium text-muted">{label}</p>
-      <ul className="mt-1 flex flex-col gap-1">
-        {steps.map((s, i) => (
-          <li key={i} className="flex flex-col gap-0.5 border-l-2 border-border pl-2.5">
-            <span className="text-base">{s.what}</span>
-            <span className="flex items-center gap-1.5">
-              <code className="min-w-0 truncate font-mono text-xs text-faint" title={s.where}>
-                {s.where}
-              </code>
-              {s.editsExisting && <Badge tone="warning">changes something that exists</Badge>}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/**
- * What actually happened, step by step.
- *
- * The command is shown exactly as it was run, successful or not: an install that goes wrong
- * half way should leave you knowing which half, and able to finish it yourself in a terminal.
- */
-function Done({ steps }: { steps: InstallReport[] }) {
-  if (steps.length === 0) return null;
-  return (
-    <ul className="flex flex-col gap-1.5" aria-label="What happened">
-      {steps.map((s, i) => (
-        <li key={i} className="flex flex-col gap-0.5 border-l-2 pl-2.5" style={{ borderColor: s.ok ? "var(--added)" : "var(--removed)" }}>
-          <span className="flex items-center gap-1.5 text-base">
-            {s.ok ? <CircleCheck size={13} className="text-success" aria-hidden /> : <CircleDashed size={13} className="text-danger" aria-hidden />}
-            {s.what}
-          </span>
-          {s.ran && (
-            <code className="min-w-0 truncate font-mono text-xs text-faint" title={s.ran}>
-              {s.ran}
-            </code>
-          )}
-          {s.output && <pre className="whitespace-pre-wrap break-words font-mono text-xs text-muted">{s.output}</pre>}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** The first thing to do about a failure GitPilot recognised, in plain words, outside the fold. */
-function NextStep({ steps }: { steps: InstallReport[] }) {
-  const advice = steps.find((s) => !s.ok && s.advice)?.advice;
-  if (!advice) return null;
-  return (
-    <p role="alert" className="flex items-start gap-2 rounded border border-warning/40 bg-surface-2 px-2.5 py-2 text-base">
-      <CircleAlert size={15} aria-hidden className="mt-0.5 shrink-0 text-warning" />
-      <span>
-        <span className="font-medium">What to do: </span>
-        {advice}
-      </span>
-    </p>
-  );
-}
-
-/**
- * The commands behind a setup, folded away: a beginner reads the steps, and anyone who wants to
- * finish a half-done install by hand still has every command exactly as it ran. Open by itself
- * when something failed, because then the output is the useful part.
- */
-function WhatRan({ steps }: { steps: InstallReport[] }) {
-  if (steps.length === 0) return null;
-  const failed = steps.some((s) => !s.ok);
-  return (
-    <details className="text-sm" open={failed}>
-      <summary className="cursor-default text-muted hover:text-text">Show what ran</summary>
-      <div className="mt-2">
-        <Done steps={steps} />
-      </div>
-    </details>
-  );
-}
 
 type StepState = "done" | "todo" | "working" | "failed" | "you";
 type StepId = "install" | "signIn" | "add" | "check";
@@ -148,7 +64,7 @@ function useClaudeAuth(enabled: boolean) {
  * button. The steps are the ones a beginner would otherwise have to know about: install it,
  * sign in, connect GitPilot, and check that the connection answers.
  */
-function Setup({ tool, npm, windows, onChanged }: { tool: ToolStatus; npm: boolean; windows: boolean; onChanged: () => void }) {
+function Setup({ tool, npm, windows, direct, onChanged }: { tool: ToolStatus; npm: boolean; windows: boolean; direct: boolean; onChanged: () => void }) {
   const { notify } = useStore();
   const [running, setRunning] = useState<StepId | null>(null);
   const [failed, setFailed] = useState<StepId | null>(null);
@@ -163,11 +79,11 @@ function Setup({ tool, npm, windows, onChanged }: { tool: ToolStatus; npm: boole
   const state = (id: StepId, done: boolean): StepState =>
     running === id ? "working" : failed === id ? "failed" : done ? "done" : "todo";
 
-  const blocked = !tool.installed && !npm && !windows; // Linux without Node: the card above says what to do
+  const blocked = !tool.installed && !npm && !windows && !direct; // no way to install here: the card above says what to do
   const signedIn = auth?.loggedIn === true;
   const everythingDone = tool.installed && tool.hasGitpilot && !!checked?.ok;
 
-  const setUp = async (onlyCheck = false) => {
+  const setUp = async (onlyCheck = false, method: InstallMethod | null = null) => {
     setError(null);
     setFailed(null);
     setReports([]);
@@ -189,7 +105,7 @@ function Setup({ tool, npm, windows, onChanged }: { tool: ToolStatus; npm: boole
       }
     };
     let ok = true;
-    if (!onlyCheck && !tool.installed) ok = await stage("install", () => api.extendInstall(tool.tool, setPhase));
+    if (!onlyCheck && !tool.installed) ok = await stage("install", () => api.extendInstall(tool.tool, setPhase, method));
     setPhase(null);
     if (ok && !onlyCheck && !tool.hasGitpilot) ok = await stage("add", () => api.extendRegisterSelf(tool.tool));
     if (ok) {
@@ -229,9 +145,11 @@ function Setup({ tool, npm, windows, onChanged }: { tool: ToolStatus; npm: boole
         ? tool.version
           ? `Installed, version ${tool.version}.`
           : "Installed."
-        : windows && !npm
-          ? "For your user only. Node.js comes first, with winget — Windows’ own installer."
-          : "For your user only, with npm. Nothing system-wide changes.",
+        : direct
+          ? `For your user only, downloaded from ${tool.tool === "claudeCode" ? "Anthropic" : "OpenCode"}’s own site and checked against its published checksum. No Node.js needed.`
+          : windows && !npm
+            ? "For your user only. Node.js comes first, with winget — Windows’ own installer."
+            : "For your user only, with npm. Nothing system-wide changes.",
       state: state("install", tool.installed),
     },
   ];
@@ -325,6 +243,11 @@ function Setup({ tool, npm, windows, onChanged }: { tool: ToolStatus; npm: boole
         ) : (
           <Button size="sm" variant="primary" icon={<Wand2 size={13} />} loading={running !== null} disabled={running !== null || blocked} onClick={() => void setUp()}>
             {tool.installed ? "Finish setting up" : "Set it up for me"}
+          </Button>
+        )}
+        {!tool.installed && direct && npm && (
+          <Button size="sm" variant="ghost" disabled={running !== null} onClick={() => void setUp(false, "npm")}>
+            Install with npm instead
           </Button>
         )}
         {blocked && <span className="text-sm text-muted">Install Node.js first — see above.</span>}
@@ -456,179 +379,6 @@ function ToolServers({ tool, onChanged }: { tool: ToolStatus; onChanged: () => v
   );
 }
 
-/** Servers a beginner is likely to want, as npm publishes them. `ask` marks an argument to fill in. */
-const COMMON_SERVERS: { name: string; label: string; about: string; command: string; args: string[]; ask?: string }[] = [
-  {
-    name: "filesystem",
-    label: "Files in a folder",
-    about: "Read and write files inside one folder you choose.",
-    command: "npx",
-    args: ["-y", "@modelcontextprotocol/server-filesystem", ""],
-    ask: "The folder it may use, e.g. /home/you/projects",
-  },
-  { name: "context7", label: "Library docs (Context7)", about: "Up-to-date documentation for libraries and frameworks.", command: "npx", args: ["-y", "@upstash/context7-mcp"] },
-  { name: "playwright", label: "A web browser (Playwright)", about: "Open pages, click and read them.", command: "npx", args: ["-y", "@playwright/mcp@latest"] },
-  { name: "memory", label: "Memory", about: "Notes the agent keeps between conversations.", command: "npx", args: ["-y", "@modelcontextprotocol/server-memory"] },
-  {
-    name: "sequential-thinking",
-    label: "Step-by-step thinking",
-    about: "Helps the agent work through a problem in steps.",
-    command: "npx",
-    args: ["-y", "@modelcontextprotocol/server-sequential-thinking"],
-  },
-];
-
-/**
- * A server the user wants: picked from a short list, or typed.
- *
- * The program and each argument have a field of their own, so an argument with a space in it
- * stays one argument -- nothing is split on whitespace, and nothing reaches a shell. The command
- * can be shown before it runs; what finally runs is the tool's own `mcp add`, never GitPilot
- * rewriting a file that belongs to somebody else's program.
- */
-function AddServer({ tools, onChanged }: { tools: ToolStatus[]; onChanged: () => void }) {
-  const { notify } = useStore();
-  const [tool, setTool] = useState<CodingTool>("claudeCode");
-  const [name, setName] = useState("");
-  const [command, setCommand] = useState("");
-  const [args, setArgs] = useState<string[]>([]);
-  const [ask, setAsk] = useState<string | null>(null);
-  const [steps, setSteps] = useState<PlanStep[] | null>(null);
-  const [done, setDone] = useState<InstallReport | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<AppError | null>(null);
-
-  const pick = (key: string) => {
-    const c = COMMON_SERVERS.find((x) => x.name === key);
-    if (!c) return;
-    setName(c.name);
-    setCommand(c.command);
-    setArgs([...c.args]);
-    setAsk(c.ask ?? null);
-    setSteps(null);
-    setDone(null);
-  };
-
-  const described = () => ({ name: name.trim(), command: command.trim(), args: args.map((a) => a.trim()).filter(Boolean) });
-
-  const preview = () => {
-    setDone(null);
-    setError(null);
-    api.extendPlan(tool, described()).then(setSteps).catch((e) => setError(toAppError(e)));
-  };
-
-  const add = async () => {
-    setBusy(true);
-    setError(null);
-    setSteps(null);
-    try {
-      const report = await api.extendMcpAdd(tool, described());
-      setDone(report);
-      notify(
-        report.ok
-          ? { tone: "success", title: `“${name.trim()}” added` }
-          : { tone: "error", title: "That didn't work", body: "What it said is below." },
-      );
-      if (report.ok) {
-        setName("");
-        setCommand("");
-        setArgs([]);
-        setAsk(null);
-      }
-      onChanged();
-    } catch (e) {
-      setError(toAppError(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const missingAsk = ask !== null && args.some((a) => a.trim() === "");
-  const ready = name.trim().length > 0 && command.trim().length > 0 && !missingAsk;
-  const chosen = tools.find((t) => t.tool === tool);
-  const setArg = (i: number, v: string) => setArgs(args.map((a, j) => (j === i ? v : a)));
-
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-2">
-        <Field label="Which tool" className="w-44">
-          {(a) => (
-            <select
-              {...a}
-              className="h-8 w-full rounded border border-border bg-surface px-2 text-base"
-              value={tool}
-              onChange={(e) => setTool(e.target.value as CodingTool)}
-            >
-              {tools.map((t) => (
-                <option key={t.tool} value={t.tool}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-        <Field label="Start from a common server" className="min-w-[16rem] flex-1">
-          {(a) => (
-            <select {...a} className="h-8 w-full rounded border border-border bg-surface px-2 text-base" value="" onChange={(e) => pick(e.target.value)}>
-              <option value="">Choose one, or fill in your own below…</option>
-              {COMMON_SERVERS.map((c) => (
-                <option key={c.name} value={c.name}>
-                  {c.label} — {c.about}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-      </div>
-
-      <div className="flex flex-wrap items-end gap-2">
-        <Field label="Name" className="w-44">
-          {(a) => <Input {...a} value={name} onChange={(e) => setName(e.target.value)} placeholder="filesystem" />}
-        </Field>
-        <Field label="Program" className="w-44">
-          {(a) => <Input {...a} value={command} onChange={(e) => setCommand(e.target.value)} placeholder="npx" />}
-        </Field>
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <p className="text-sm font-medium text-muted">Arguments, one per field</p>
-        {args.map((v, i) => (
-          <div key={i} className="flex items-center gap-1.5">
-            <Input
-              aria-label={`Argument ${i + 1}`}
-              className="flex-1 font-mono"
-              value={v}
-              onChange={(e) => setArg(i, e.target.value)}
-              placeholder={ask && v === "" ? ask : undefined}
-            />
-            <IconButton label={`Remove argument ${i + 1}`} icon={<Trash2 size={13} />} size="sm" onClick={() => setArgs(args.filter((_, j) => j !== i))} />
-          </div>
-        ))}
-        <Button size="sm" variant="ghost" className="self-start" icon={<Plus size={12} />} onClick={() => setArgs([...args, ""])}>
-          Add an argument
-        </Button>
-        {missingAsk && ask && <p className="text-sm text-muted">Fill in: {ask}.</p>}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="ghost" onClick={preview} disabled={!ready || busy}>
-          Show the command
-        </Button>
-        <Button size="sm" icon={<Plus size={14} />} onClick={() => void add()} loading={busy} disabled={!ready || !chosen?.installed}>
-          Add it
-        </Button>
-      </div>
-      {chosen && !chosen.installed && (
-        <p className="text-sm text-muted">{chosen.label} has to be installed before it can be told about a server.</p>
-      )}
-      {error && <ErrorNotice error={error} compact />}
-      {steps && <Plan steps={steps} label="What GitPilot will run" />}
-      {done && <NextStep steps={[done]} />}
-      {done && <Done steps={[done]} />}
-    </div>
-  );
-}
-
 /**
  * Settings → Command line and MCP.
  *
@@ -657,11 +407,11 @@ export function ExtendPane() {
         raw git output. GitPilot only answers; it never changes anything on an agent’s behalf.
       </Tip>
 
-      {!s.npm && !s.windows && <NodeFirst hint={s.nodeHint} onRecheck={reload} />}
+      {!s.npm && !s.windows && !s.direct && <NodeFirst hint={s.nodeHint} onRecheck={reload} />}
 
       <div className="flex flex-col gap-3">
         {s.tools.map((t) => (
-          <Setup key={t.tool} tool={t} npm={!!s.npm} windows={s.windows} onChanged={reload} />
+          <Setup key={t.tool} tool={t} npm={!!s.npm} windows={s.windows} direct={s.direct} onChanged={reload} />
         ))}
       </div>
 
@@ -677,7 +427,7 @@ export function ExtendPane() {
           </Group>
           <Group
             title="Add a server"
-            description="Say what starts it and GitPilot tells the tool, through that tool’s own MCP command rather than by editing its configuration file."
+            description="Pick one, fill in what it asks for, and GitPilot tells each tool you tick — through that tool’s own MCP command, never by editing its configuration file."
           >
             <AddServer tools={s.tools} onChanged={reload} />
           </Group>

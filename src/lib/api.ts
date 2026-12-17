@@ -45,6 +45,7 @@ import type { FileAttribution } from "@/bindings/FileAttribution";
 import type { CreditSweep } from "@/bindings/CreditSweep";
 import type { CodingTool } from "@/bindings/CodingTool";
 import type { ExtendStatus } from "@/bindings/ExtendStatus";
+import type { InstallMethod } from "@/bindings/InstallMethod";
 import type { InstallReport } from "@/bindings/InstallReport";
 import type { NewMcpServer } from "@/bindings/NewMcpServer";
 import type { PlanStep } from "@/bindings/PlanStep";
@@ -154,11 +155,14 @@ export const api = {
   extendStatus: () => invoke<ExtendStatus>("extend_status"),
   /** What setting one MCP server up will do, step by step, before anything runs. */
   extendPlan: (tool: CodingTool, server: NewMcpServer) => invoke<PlanStep[]>("extend_plan", { tool, server }),
-  /** Installs a coding tool, bringing Node.js with it on Windows when npm is missing. */
-  extendInstall: (tool: CodingTool, onPhase: (phase: string) => void = () => {}) => {
+  /**
+   * Installs a coding tool: straight from its maker on Linux (no Node.js), with npm elsewhere
+   * (bringing Node.js with winget on Windows). `method` overrides that choice.
+   */
+  extendInstall: (tool: CodingTool, onPhase: (phase: string) => void = () => {}, method: InstallMethod | null = null) => {
     const ch = new Channel<string>();
     ch.onmessage = onPhase;
-    return invoke<InstallReport[]>("extend_install", { tool, onPhase: ch });
+    return invoke<InstallReport[]>("extend_install", { tool, method, onPhase: ch });
   },
   /** Opens a tool's own configuration file in the default app (only one that exists). */
   extendOpenConfig: (tool: CodingTool) => invoke<void>("extend_open_config", { tool }),
@@ -189,6 +193,8 @@ export const api = {
   reflogList: (id: number, limit: number) => invoke<ReflogEntry[]>("reflog_list", { id, limit }),
   editorList: () => invoke<EditorInfo[]>("editor_list"),
   editorOpen: (id: number, path: string | null, line: number | null) => invoke<void>("editor_open", { id, path, line }),
+  /** Opens a document or picture from the repository in the system's own app for it (PDF reader, image viewer). */
+  fileOpenDefault: (id: number, path: string) => invoke<void>("file_open_default", { id, path }),
   terminalOpen: (id: number) => invoke<void>("terminal_open", { id }),
   conflictMergetool: (id: number, path: string) => invoke<void>("conflict_mergetool", { id, path }),
   backupRestore: (id: number, name: string) => invoke<void>("backup_restore", { id, name, confirmed: true }),

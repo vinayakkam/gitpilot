@@ -24,6 +24,47 @@
   a server.
 - The servers each tool knows, Add a server and GitPilot's own tools are under Advanced.
 
+### Installing on Linux without Node.js
+- **Set it up for me no longer needs Node.js on Linux.** GitPilot downloads Claude Code from
+  `downloads.claude.ai` and OpenCode from the npm registry itself, checks each download against the
+  checksum its maker published (SHA-256 and SHA-512), and installs it in your home folder
+  (`~/.local/bin` and `~/.opencode/bin`, where the official installers put them). No shell script,
+  no sudo, nothing outside your home folder. A download that doesn't match is deleted, never run.
+  Install with npm instead is still one click away when npm is there.
+
+### Adding MCP servers
+- **Servers are cards.** Pick one and it asks only for what it needs: a folder (with a folder
+  picker), or a token. The program and its arguments are behind Custom server.
+- **Remote servers and environment variables.** Custom server takes a program with environment
+  variables, or an `https://` address with headers (plain `http://` only for this computer). A value
+  marked secret is hidden in every command GitPilot shows and reports. New card: GitHub, with your
+  personal access token.
+- **Several tools at once.** Tick Claude Code and OpenCode, press Install once, and read one line
+  per tool. A tool that isn't installed, or already has the server, can't be ticked.
+- **The commands are behind Show commands** instead of always on screen.
+- **A commented OpenCode config lists its servers.** `opencode.jsonc` is read as well as
+  `opencode.json`, comments and trailing commas allowed.
+
+### Files
+- **Folders say when something inside them changed**, with how many files, without opening them,
+  and changed file names take their change's colour beside the letter.
+- **A Changed view** lists every changed file in its folders, deleted files included.
+- **PDFs, pictures, office documents and media open in their own app** (your PDF reader, image
+  viewer…) from Files, Changes and History; code still opens in your editor. Only those types:
+  GitPilot never opens a script or a program this way.
+
+### Antigravity
+- **Open in editor opens the project in Antigravity IDE again.** Since Antigravity 2 the program
+  called Antigravity is Google's agent app, which can't open a folder from another program, and
+  GitPilot was handing the project to it. GitPilot now looks for Antigravity IDE and skips the
+  agent app; when only the agent app is installed it says to install Antigravity IDE.
+
+### Token burner
+- **Watch it work file by file.** The burner shows the files the agent is touching, each with its
+  state and +/− count, and the file in hand written out line by line as a diff beside it.
+- **Watch live** follows your working tree while an agent (or you) edits it: files light up as they
+  change and the lines that just appeared are marked. It only reads.
+
 ## 0.8.6-1 — 2026-12-10 (pre-release)
 
 The first fixes from using `gitpilot mcp` from a real coding agent. A pre-release: it is never

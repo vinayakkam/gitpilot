@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   fileTimeline: vi.fn(),
   commitDiffFile: vi.fn(),
   editorOpen: vi.fn(),
+  fileOpenDefault: vi.fn(),
   fileAttribution: vi.fn(),
   creditScan: vi.fn(),
   creditStrip: vi.fn(),
@@ -40,7 +41,7 @@ const top = [
   entry("README.md", { size: 2048 }),
   entry("notes.txt", { tracked: false }),
 ];
-const inSrc = [entry("main.rs", { path: "src/main.rs", size: 300 })];
+const inSrc = [entry("main.rs", { path: "src/main.rs", size: 300 }), entry("Guide.pdf", { path: "src/Guide.pdf", size: 9000 })];
 
 const change = {
   hash: "a".repeat(40),
@@ -111,6 +112,59 @@ describe("ExplorerView", () => {
     expect(screen.getByLabelText("Untracked (new file)")).toBeInTheDocument();
     expect(screen.getByText("2.0 kB")).toBeInTheDocument();
     await expectNoAxeViolations(container);
+  });
+
+  it("marks a closed folder that has changes inside, and how many", async () => {
+    api.status.mockResolvedValue(
+      status([
+        { path: "src/main.rs", area: "unstaged", change: "modified", conflict: null, origPath: null },
+        { path: "src/deep/new.rs", area: "untracked", change: "untracked", conflict: null, origPath: null },
+      ] as never),
+    );
+    inStore(<ExplorerView />);
+    expect(await screen.findByLabelText("2 changed files inside")).toBeInTheDocument();
+    // Nothing had to be opened to find that out.
+    expect(api.treeList).not.toHaveBeenCalledWith(1, "src");
+  });
+
+  it("the Changed view lists every changed file, deleted ones too, with folders open", async () => {
+    api.status.mockResolvedValue(
+      status([
+        { path: "README.md", area: "unstaged", change: "modified", conflict: null, origPath: null },
+        { path: "src/gone.rs", area: "unstaged", change: "deleted", conflict: null, origPath: null },
+        { path: "src/gone.rs", area: "staged", change: "modified", conflict: null, origPath: null },
+      ] as never),
+    );
+    inStore(<ExplorerView />);
+    fireEvent.click(await screen.findByRole("radio", { name: "Changed (2)" }));
+    expect(await screen.findByText("gone.rs")).toBeInTheDocument();
+    expect(screen.getByLabelText("Deleted")).toBeInTheDocument();
+    expect(screen.getByText("README.md")).toBeInTheDocument();
+    // Unchanged files are not in this view.
+    expect(screen.queryByText("notes.txt")).toBeNull();
+    // A folder can still be folded.
+    fireEvent.click(screen.getByText("src"));
+    await waitFor(() => expect(screen.queryByText("gone.rs")).toBeNull());
+  });
+
+  it("the Changed view says so when nothing is changed", async () => {
+    api.status.mockResolvedValue(status([] as never));
+    inStore(<ExplorerView />);
+    fireEvent.click(await screen.findByRole("radio", { name: "Changed" }));
+    expect(await screen.findByText("Nothing is changed")).toBeInTheDocument();
+  });
+
+  it("a PDF opens in the PDF reader, code in the editor", async () => {
+    api.fileOpenDefault.mockResolvedValue(undefined);
+    api.editorOpen.mockResolvedValue(undefined);
+    inStore(<ExplorerView />);
+    fireEvent.click(await screen.findByText("src"));
+    fireEvent.doubleClick(await screen.findByText("Guide.pdf"));
+    await waitFor(() => expect(api.fileOpenDefault).toHaveBeenCalledWith(1, "src/Guide.pdf"));
+    expect(api.editorOpen).not.toHaveBeenCalled();
+    fireEvent.doubleClick(screen.getByText("main.rs"));
+    await waitFor(() => expect(api.editorOpen).toHaveBeenCalledWith(1, "src/main.rs", null));
+    expect(api.fileOpenDefault).toHaveBeenCalledTimes(1);
   });
 
   it("expands a folder only when it is opened", async () => {

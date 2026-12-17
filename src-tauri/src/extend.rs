@@ -103,25 +103,46 @@ impl CodingTool {
     /// Relative, and resolved against `home()` by the caller, so a test does not depend on
     /// whose machine it runs on.
     pub fn config_rel(self) -> &'static [&'static str] {
+        self.config_candidates()[0]
+    }
+
+    /// Every file the tool may keep its servers in, the one it writes first. OpenCode reads
+    /// `opencode.jsonc` as readily as `opencode.json`, and people who comment their config use it.
+    fn config_candidates(self) -> &'static [&'static [&'static str]] {
         match self {
             // User-scope servers live under the top-level `mcpServers` key.
-            CodingTool::ClaudeCode => &[".claude.json"],
-            CodingTool::OpenCode => &[".config", "opencode", "opencode.json"],
+            CodingTool::ClaudeCode => &[&[".claude.json"]],
+            CodingTool::OpenCode => &[
+                &[".config", "opencode", "opencode.json"],
+                &[".config", "opencode", "opencode.jsonc"],
+            ],
         }
     }
 
+    fn config_paths(self) -> Vec<PathBuf> {
+        let Some(home) = cli::home() else {
+            return Vec::new();
+        };
+        self.config_candidates()
+            .iter()
+            .map(|parts| parts.iter().fold(home.clone(), |p, part| p.join(part)))
+            .collect()
+    }
+
+    /// The file that is there, or the one the tool would create.
     fn config_path(self) -> Option<PathBuf> {
-        let mut p = cli::home()?;
-        for part in self.config_rel() {
-            p = p.join(part);
-        }
-        Some(p)
+        let all = self.config_paths();
+        all.iter()
+            .find(|p| p.is_file())
+            .cloned()
+            .or_else(|| all.into_iter().next())
     }
 
     /// What GitPilot runs to tell this tool about a server, for showing before it is run. The
     /// real thing is an argument vector (`add_args`); this is the same words joined for reading.
-    pub fn add_command(self, name: &str, command: &str, args: &[String]) -> String {
-        let parts = self.add_args(name, command, args);
+    /// Secret values are not masked here: callers mask with the server's own list.
+    pub fn add_command(self, name: &str, transport: &McpTransport) -> String {
+        let parts = self.add_args(name, transport);
         match self {
             // The JSON is one argument; quoted here so the line reads as one.
             CodingTool::ClaudeCode => format!(
@@ -132,22 +153,53 @@ impl CodingTool {
                 parts[3],
                 parts[4..].join(" ")
             ),
-            CodingTool::OpenCode => format!("opencode {}", parts.join(" ")),
+            CodingTool::OpenCode => format!(
+                "opencode {}",
+                parts
+                    .iter()
+                    .map(|p| if p.contains(' ') {
+                        format!("'{p}'")
+                    } else {
+                        p.clone()
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ),
         }
     }
 
-    /// The arguments that tell this tool about a server. Checked against Claude Code 2.1 and
-    /// OpenCode 2.2 as installed, not only against their documentation.
-    fn add_args(self, name: &str, command: &str, args: &[String]) -> Vec<String> {
+    /// The arguments that tell this tool about a server. Checked against Claude Code 2.1.325 and
+    /// OpenCode 2.5.0 as installed (in a throwaway home), not only against their documentation.
+    fn add_args(self, name: &str, transport: &McpTransport) -> Vec<String> {
+        let pairs = |kv: &[KeyValue]| {
+            kv.iter()
+                .map(|p| (p.key.trim().to_string(), serde_json::json!(p.value)))
+                .collect::<serde_json::Map<_, _>>()
+        };
         match self {
             CodingTool::ClaudeCode => {
                 // One JSON argument, built rather than pasted together, so a space or a quote in
                 // an argument cannot change what gets registered.
-                let json = serde_json::json!({
-                    "type": "stdio",
-                    "command": command,
-                    "args": args,
-                })
+                let json = match transport {
+                    McpTransport::Stdio { command, args, env } => {
+                        let mut j = serde_json::json!({
+                            "type": "stdio",
+                            "command": command.trim(),
+                            "args": args,
+                        });
+                        if !env.is_empty() {
+                            j["env"] = serde_json::Value::Object(pairs(env));
+                        }
+                        j
+                    }
+                    McpTransport::Remote { url, headers } => {
+                        let mut j = serde_json::json!({ "type": "http", "url": url.trim() });
+                        if !headers.is_empty() {
+                            j["headers"] = serde_json::Value::Object(pairs(headers));
+                        }
+                        j
+                    }
+                }
                 .to_string();
                 vec![
                     "mcp".into(),
@@ -159,17 +211,55 @@ impl CodingTool {
                 ]
             }
             CodingTool::OpenCode => {
-                let mut a: Vec<String> = vec![
-                    "mcp".into(),
-                    "add".into(),
-                    name.into(),
-                    "--global".into(),
-                    "--".into(),
-                    command.into(),
-                ];
-                a.extend(args.iter().cloned());
+                let mut a: Vec<String> =
+                    vec!["mcp".into(), "add".into(), name.into(), "--global".into()];
+                // `--env` and `--header` take one `name=value` each, repeated; OpenCode splits on
+                // the first `=`, so a value may hold one of its own.
+                match transport {
+                    McpTransport::Stdio { command, args, env } => {
+                        for p in env {
+                            a.push("--env".into());
+                            a.push(format!("{}={}", p.key.trim(), p.value));
+                        }
+                        a.push("--".into());
+                        a.push(command.trim().into());
+                        a.extend(args.iter().cloned());
+                    }
+                    McpTransport::Remote { url, headers } => {
+                        a.push("--url".into());
+                        a.push(url.trim().into());
+                        for p in headers {
+                            a.push("--header".into());
+                            a.push(format!("{}={}", p.key.trim(), p.value));
+                        }
+                    }
+                }
                 a
             }
+        }
+    }
+
+    /// The `mcp add` flags this server needs, for checking against the installed tool's own
+    /// `--help` (OpenCode only: its flags arrived over 2.x, and an older one rejects them).
+    fn flags_needed(self, transport: &McpTransport) -> Vec<&'static str> {
+        if self != CodingTool::OpenCode {
+            return Vec::new();
+        }
+        match transport {
+            McpTransport::Stdio { env, .. } if !env.is_empty() => vec!["--env"],
+            McpTransport::Stdio { .. } => Vec::new(),
+            McpTransport::Remote { headers, .. } if !headers.is_empty() => {
+                vec!["--url", "--header"]
+            }
+            McpTransport::Remote { .. } => vec!["--url"],
+        }
+    }
+
+    /// Where it is, if it is installed: Settings first, then PATH, then where its installers put it.
+    pub fn locate(self, configured: &str) -> Option<(PathBuf, &'static str)> {
+        match self {
+            CodingTool::ClaudeCode => crate::claude_code::locate(configured),
+            CodingTool::OpenCode => crate::opencode::locate(configured),
         }
     }
 
@@ -260,6 +350,9 @@ pub struct ExtendStatus {
     /// This is Windows, where GitPilot can install Node.js itself. Asked of the build rather
     /// than of the webview's user agent, which is a string a page can be lied to about.
     pub windows: bool,
+    /// The tools can be installed without Node.js, straight from their makers' own downloads
+    /// (Linux): `install` does that unless npm is asked for.
+    pub direct: bool,
     /// When npm is missing on Linux: the one command that installs Node.js on this
     /// distribution, for the page to show with a Copy button. GitPilot never runs it.
     pub node_hint: Option<NodeHint>,
@@ -324,16 +417,89 @@ fn node_hint() -> Option<NodeHint> {
         .and_then(|text| node_hint_for(&text))
 }
 
+/// One `name=value`: an environment variable for a local server, a header for a remote one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct KeyValue {
+    pub key: String,
+    pub value: String,
+}
+
+/// How a coding tool reaches a server: a program it starts, or an address it calls.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum McpTransport {
+    /// A program the tool starts and talks to over stdio.
+    Stdio {
+        /// The executable: `npx`, `uvx`, a path.
+        command: String,
+        /// Its arguments, already split: never a string to be handed to a shell.
+        #[serde(default)]
+        args: Vec<String>,
+        /// Environment variables for it (an API key, a setting).
+        #[serde(default)]
+        env: Vec<KeyValue>,
+    },
+    /// A server somewhere else, over streamable HTTP.
+    Remote {
+        /// `https://…`, or `http://` to this computer only.
+        url: String,
+        #[serde(default)]
+        headers: Vec<KeyValue>,
+    },
+}
+
 /// A server the user is asking for, as typed. Checked here before anything is run.
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct NewMcpServer {
     pub name: String,
-    /// The executable: `npx`, `uvx`, a path.
-    pub command: String,
-    /// Its arguments, already split: never a string to be handed to a shell.
-    pub args: Vec<String>,
+    pub transport: McpTransport,
+    /// Values the user typed into fields marked secret (an API key, a token). They still reach
+    /// the tool -- that is the point -- but every command shown or reported masks them.
+    #[serde(default)]
+    pub secrets: Vec<String>,
+}
+
+impl NewMcpServer {
+    /// A local server with no environment and nothing secret.
+    pub fn stdio(name: &str, command: &str, args: &[&str]) -> Self {
+        NewMcpServer {
+            name: name.into(),
+            transport: McpTransport::Stdio {
+                command: command.into(),
+                args: args.iter().map(|a| a.to_string()).collect(),
+                env: Vec::new(),
+            },
+            secrets: Vec::new(),
+        }
+    }
+}
+
+/// What a masked secret looks like on screen.
+pub const MASK: &str = "••••••";
+
+/// `text` with every secret replaced by [`MASK`], both as typed and as it reads once escaped
+/// inside the JSON argument Claude Code is given.
+pub fn mask(text: &str, secrets: &[String]) -> String {
+    let mut out = text.to_string();
+    let mut all: Vec<String> = Vec::new();
+    for s in secrets.iter().filter(|s| !s.is_empty()) {
+        all.push(s.clone());
+        let escaped = serde_json::to_string(s).unwrap_or_default();
+        let escaped = escaped.trim_matches('"').to_string();
+        if escaped != *s {
+            all.push(escaped);
+        }
+    }
+    // Longest first, so a secret that contains another is masked whole.
+    all.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    for s in all {
+        out = out.replace(&s, MASK);
+    }
+    out
 }
 
 /// The read-only tools GitPilot offers an agent (`gitpilot mcp`, see `mcp.rs`).
@@ -399,23 +565,125 @@ pub fn check_command(command: &str, args: &[String]) -> AppResult<()> {
     Ok(())
 }
 
+/// A remote server's address: `https://` anywhere, `http://` only to this computer (a server
+/// someone runs locally), and never with a user name or password in it -- those belong in a
+/// header, where they can be marked secret.
+pub fn check_url(url: &str) -> AppResult<()> {
+    let u = url.trim();
+    if u.is_empty() {
+        return Err(bad("Give the server's address."));
+    }
+    if u.len() > 2048 {
+        return Err(bad("That address is too long."));
+    }
+    let parsed = reqwest::Url::parse(u)
+        .map_err(|_| bad("That isn't a web address. It should start with https://"))?;
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(bad(
+            "Put the sign-in in a header rather than in the address, so it can be kept secret.",
+        ));
+    }
+    let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+    let local = matches!(host.as_str(), "localhost" | "127.0.0.1" | "[::1]");
+    match parsed.scheme() {
+        "https" if !host.is_empty() => Ok(()),
+        "http" if local => Ok(()),
+        "http" => Err(bad(
+            "Use https:// for a server on another computer. Plain http:// is only for one on this computer (localhost).",
+        )),
+        _ => Err(bad("The address should start with https://")),
+    }
+}
+
+/// Environment variables or headers. Names are kept to what every tool and shell accepts; values
+/// may hold anything but a line break, which would let one value become two.
+fn check_pairs(pairs: &[KeyValue], header: bool) -> AppResult<()> {
+    if pairs.len() > 32 {
+        return Err(bad("That is more settings than a server should need."));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for p in pairs {
+        let k = p.key.trim();
+        let ok_name = if header {
+            !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        } else {
+            k.chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        };
+        if !ok_name {
+            return Err(bad(if header {
+                "A header name can hold letters, numbers and dashes."
+            } else {
+                "A variable name starts with a letter and holds letters, numbers and underscores."
+            }));
+        }
+        if k.len() > 128 || p.value.len() > 8192 {
+            return Err(bad("That setting is too long."));
+        }
+        if p.value.contains(['\0', '\n', '\r']) {
+            return Err(bad("A setting's value can't contain line breaks."));
+        }
+        if !seen.insert(k.to_ascii_lowercase()) {
+            return Err(bad(&format!("“{k}” is given twice.")));
+        }
+    }
+    Ok(())
+}
+
+/// Everything about a server the user asked for, checked before it is shown as a plan or run.
+pub fn check_server(server: &NewMcpServer) -> AppResult<()> {
+    check_name(&server.name)?;
+    match &server.transport {
+        McpTransport::Stdio { command, args, env } => {
+            check_command(command, args)?;
+            check_pairs(env, false)
+        }
+        McpTransport::Remote { url, headers } => {
+            check_url(url)?;
+            check_pairs(headers, true)
+        }
+    }
+}
+
+/// The flags of `needed` that an `mcp add --help` text doesn't mention.
+pub fn missing_flags<'a>(help: &str, needed: &[&'a str]) -> Vec<&'a str> {
+    needed
+        .iter()
+        .filter(|f| {
+            !help
+                .split(|c: char| c.is_whitespace() || c == ',' || c == '=')
+                .any(|w| w == **f)
+        })
+        .copied()
+        .collect()
+}
+
 /// What giving one tool a server the user asked for will do. Nothing is run.
 pub fn plan_for_server(tool: CodingTool, server: &NewMcpServer) -> AppResult<Vec<PlanStep>> {
-    check_name(&server.name)?;
-    check_command(&server.command, &server.args)?;
+    check_server(server)?;
     let name = server.name.trim();
     let config = tool
         .config_path()
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| "the tool's own configuration".to_string());
+    let secret_note = if server.secrets.iter().any(|s| !s.is_empty()) {
+        " Secret values are hidden here; the tool keeps them in that file as plain text, as it does its own."
+    } else {
+        ""
+    };
     Ok(vec![
         step(
             format!("Tell {} about “{name}”, with its own command", tool.label()),
-            tool.add_command(name, server.command.trim(), &server.args),
+            mask(&tool.add_command(name, &server.transport), &server.secrets),
             false,
         ),
         step(
-            format!("{} writes the server into its configuration", tool.label()),
+            format!(
+                "{} writes the server into its configuration.{secret_note}",
+                tool.label()
+            ),
             config,
             true,
         ),
@@ -511,17 +779,106 @@ pub fn servers_in(json: &serde_json::Value, tool: CodingTool) -> Vec<McpServer> 
     out
 }
 
+/// JSON with comments (`//`, `/* */`) and trailing commas made into plain JSON, for reading
+/// OpenCode's `opencode.jsonc` -- and an `opencode.json` someone commented anyway. Strings are
+/// left exactly alone, so a URL's `//` or a `,]` inside a value survives.
+pub fn strip_jsonc(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    let mut in_string = false;
+    while i < chars.len() {
+        let c = chars[i];
+        if in_string {
+            out.push(c);
+            if c == '\\' {
+                if let Some(&next) = chars.get(i + 1) {
+                    out.push(next);
+                    i += 1;
+                }
+            } else if c == '"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        match (c, chars.get(i + 1)) {
+            ('"', _) => {
+                in_string = true;
+                out.push(c);
+                i += 1;
+            }
+            ('/', Some('/')) => {
+                while i < chars.len() && chars[i] != '\n' {
+                    i += 1;
+                }
+            }
+            ('/', Some('*')) => {
+                i += 2;
+                while i < chars.len() && !(chars[i] == '*' && chars.get(i + 1) == Some(&'/')) {
+                    i += 1;
+                }
+                i += 2;
+                out.push(' ');
+            }
+            _ => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    // Trailing commas, now that no comment can sit between one and its bracket.
+    let chars: Vec<char> = out.chars().collect();
+    let mut clean = String::with_capacity(out.len());
+    let mut in_string = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if in_string {
+            clean.push(c);
+            if c == '\\' {
+                if let Some(&next) = chars.get(i + 1) {
+                    clean.push(next);
+                    i += 1;
+                }
+            } else if c == '"' {
+                in_string = false;
+            }
+        } else if c == '"' {
+            in_string = true;
+            clean.push(c);
+        } else if c == ',' {
+            let next = chars[i + 1..].iter().find(|ch| !ch.is_whitespace());
+            if !matches!(next, Some('}') | Some(']')) {
+                clean.push(c);
+            }
+        } else {
+            clean.push(c);
+        }
+        i += 1;
+    }
+    clean
+}
+
+/// Reads one configuration file, comments and trailing commas allowed. `None` for a file that
+/// isn't there or doesn't parse: the list is a convenience, never a reason to fail.
+pub fn read_config(text: &str) -> Option<serde_json::Value> {
+    serde_json::from_str(text)
+        .ok()
+        .or_else(|| serde_json::from_str(&strip_jsonc(text)).ok())
+}
+
 fn servers_of(tool: CodingTool) -> Vec<McpServer> {
-    let Some(path) = tool.config_path() else {
-        return Vec::new();
-    };
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return Vec::new();
-    };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return Vec::new();
-    };
-    servers_in(&json, tool)
+    let mut all: Vec<McpServer> = tool
+        .config_paths()
+        .iter()
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .filter_map(|text| read_config(&text))
+        .flat_map(|json| servers_in(&json, tool))
+        .collect();
+    all.sort_by(|a, b| a.name.cmp(&b.name));
+    all.dedup_by(|a, b| a.name == b.name);
+    all
 }
 
 /// Asks an installed tool its version. The only process this module ever starts, and it only
@@ -556,8 +913,13 @@ fn npm_bin() -> &'static str {
     }
 }
 
-async fn tool_status(tool: CodingTool, configured: &str, npm: Option<&str>) -> ToolStatus {
-    let found = cli::locate(configured, tool.bin(), Vec::new());
+async fn tool_status(
+    tool: CodingTool,
+    configured: &str,
+    npm: Option<&str>,
+    direct: bool,
+) -> ToolStatus {
+    let found = tool.locate(configured);
     let path = found.as_ref().map(|(p, _)| p.display().to_string());
     let version = match &path {
         Some(p) => version_of(p).await,
@@ -572,6 +934,14 @@ async fn tool_status(tool: CodingTool, configured: &str, npm: Option<&str>) -> T
     let mut plan = Vec::new();
     if !installed {
         plan.push(match npm {
+            _ if direct => step(
+                format!(
+                    "Download {} from its maker, check the download, and install it for your user",
+                    tool.label()
+                ),
+                crate::native::source(tool),
+                false,
+            ),
             Some(n) => step(
                 format!("Install {} for your user, with npm", tool.label()),
                 format!("{n} {}", tool.install_args()),
@@ -593,7 +963,10 @@ async fn tool_status(tool: CodingTool, configured: &str, npm: Option<&str>) -> T
             .unwrap_or_else(|_| "gitpilot".into());
         plan.push(step(
             format!("Offer GitPilot to {} as an MCP server", tool.label()),
-            tool.add_command(MCP_SERVER_NAME, &exe, &["mcp".to_string()]),
+            tool.add_command(
+                MCP_SERVER_NAME,
+                &NewMcpServer::stdio(MCP_SERVER_NAME, &exe, &["mcp"]).transport,
+            ),
             false,
         ));
         plan.push(step(
@@ -612,7 +985,11 @@ async fn tool_status(tool: CodingTool, configured: &str, npm: Option<&str>) -> T
         installed,
         path,
         version,
-        install_with: format!("npm {}", tool.install_args()),
+        install_with: if direct {
+            crate::native::source(tool).to_string()
+        } else {
+            format!("npm {}", tool.install_args())
+        },
         docs: tool.docs().to_string(),
         config: config.map(|p| p.display().to_string()),
         config_exists,
@@ -629,12 +1006,18 @@ pub async fn status(claude_path: &str, opencode_path: &str) -> AppResult<ExtendS
     let npm = which::which(npm_bin())
         .ok()
         .map(|p| p.display().to_string());
-    let node_hint = if npm.is_none() { node_hint() } else { None };
+    let direct = crate::native::available();
+    let node_hint = if npm.is_none() && !direct {
+        node_hint()
+    } else {
+        None
+    };
     Ok(ExtendStatus {
         tools: vec![
-            tool_status(CodingTool::ClaudeCode, claude_path, npm.as_deref()).await,
-            tool_status(CodingTool::OpenCode, opencode_path, npm.as_deref()).await,
+            tool_status(CodingTool::ClaudeCode, claude_path, npm.as_deref(), direct).await,
+            tool_status(CodingTool::OpenCode, opencode_path, npm.as_deref(), direct).await,
         ],
+        direct,
         npm,
         mcp_tools: MCP_TOOLS
             .iter()
@@ -682,14 +1065,11 @@ mod tests {
 
     #[test]
     fn the_plan_for_a_server_names_the_tools_own_command() {
-        let server = NewMcpServer {
-            name: "files".into(),
-            command: "npx".into(),
-            args: vec![
-                "-y".into(),
-                "@modelcontextprotocol/server-filesystem".into(),
-            ],
-        };
+        let server = NewMcpServer::stdio(
+            "files",
+            "npx",
+            &["-y", "@modelcontextprotocol/server-filesystem"],
+        );
         let claude = plan_for_server(CodingTool::ClaudeCode, &server).unwrap();
         assert!(claude[0].where_.starts_with("claude mcp add-json files"));
         assert!(claude[1].edits_existing);
@@ -701,12 +1081,233 @@ mod tests {
 
     #[test]
     fn a_server_the_user_got_wrong_is_refused_before_it_reaches_a_plan() {
-        let bad = NewMcpServer {
-            name: "two words".into(),
-            command: "npx".into(),
-            args: vec![],
-        };
+        let bad = NewMcpServer::stdio("two words", "npx", &[]);
         assert!(plan_for_server(CodingTool::ClaudeCode, &bad).is_err());
+    }
+
+    fn kv(key: &str, value: &str) -> KeyValue {
+        KeyValue {
+            key: key.into(),
+            value: value.into(),
+        }
+    }
+
+    fn remote(url: &str, headers: Vec<KeyValue>) -> NewMcpServer {
+        NewMcpServer {
+            name: "docs".into(),
+            transport: McpTransport::Remote {
+                url: url.into(),
+                headers,
+            },
+            secrets: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_remote_address_is_https_or_this_computer() {
+        assert!(check_url("https://mcp.context7.com/mcp").is_ok());
+        assert!(check_url("http://localhost:3000/mcp").is_ok());
+        assert!(check_url("http://127.0.0.1:8080/mcp").is_ok());
+        assert!(check_url("http://[::1]:8080/mcp").is_ok());
+        assert!(check_url("http://example.com/mcp").is_err());
+        assert!(check_url("http://localhost.example.com/mcp").is_err());
+        assert!(check_url("ftp://example.com").is_err());
+        assert!(check_url("file:///etc/passwd").is_err());
+        assert!(check_url("not a url").is_err());
+        assert!(check_url("").is_err());
+        // A password in the address would be shown everywhere; it belongs in a secret header.
+        assert!(check_url("https://user:pw@example.com/mcp").is_err());
+    }
+
+    #[test]
+    fn variables_and_headers_are_checked_before_anything_is_shown() {
+        let env = |pairs: Vec<KeyValue>| NewMcpServer {
+            name: "x".into(),
+            transport: McpTransport::Stdio {
+                command: "npx".into(),
+                args: vec![],
+                env: pairs,
+            },
+            secrets: vec![],
+        };
+        assert!(check_server(&env(vec![kv("API_KEY", "a=b c")])).is_ok());
+        assert!(check_server(&env(vec![kv("1BAD", "x")])).is_err());
+        assert!(check_server(&env(vec![kv("HAS SPACE", "x")])).is_err());
+        assert!(check_server(&env(vec![kv("K", "line\nbreak")])).is_err());
+        assert!(check_server(&env(vec![kv("K", "1"), kv("K", "2")])).is_err());
+        assert!(check_server(&remote(
+            "https://a.example",
+            vec![kv("Authorization", "Bearer x")]
+        ))
+        .is_ok());
+        assert!(check_server(&remote("https://a.example", vec![kv("Bad:Header", "x")])).is_err());
+        assert!(check_server(&remote(
+            "https://a.example",
+            vec![kv("X-K", "a\r\nInjected: 1")]
+        ))
+        .is_err());
+    }
+
+    /// Both shapes were run against Claude Code 2.1.325 and OpenCode 2.5.0 in a throwaway home
+    /// (2026-12-17) and read back from the files they wrote.
+    #[test]
+    fn remote_servers_and_environment_reach_both_tools_as_they_accept_them() {
+        let local = McpTransport::Stdio {
+            command: "npx".into(),
+            args: vec!["-y".into(), "pkg".into()],
+            env: vec![kv("A", "1"), kv("B", "two words")],
+        };
+        let claude = CodingTool::ClaudeCode.add_args("loc", &local);
+        let json: serde_json::Value = serde_json::from_str(&claude[3]).unwrap();
+        assert_eq!(json["type"], "stdio");
+        assert_eq!(json["env"]["B"], "two words");
+        let opencode = CodingTool::OpenCode.add_args("loc", &local);
+        assert_eq!(
+            opencode,
+            [
+                "mcp",
+                "add",
+                "loc",
+                "--global",
+                "--env",
+                "A=1",
+                "--env",
+                "B=two words",
+                "--",
+                "npx",
+                "-y",
+                "pkg"
+            ]
+        );
+
+        let far = McpTransport::Remote {
+            url: "https://example.com/mcp".into(),
+            headers: vec![kv("Authorization", "Bearer x")],
+        };
+        let claude = CodingTool::ClaudeCode.add_args("rem", &far);
+        let json: serde_json::Value = serde_json::from_str(&claude[3]).unwrap();
+        assert_eq!(json["type"], "http");
+        assert_eq!(json["url"], "https://example.com/mcp");
+        assert_eq!(json["headers"]["Authorization"], "Bearer x");
+        assert!(json.get("command").is_none());
+        assert_eq!(
+            CodingTool::OpenCode.add_args("rem", &far),
+            [
+                "mcp",
+                "add",
+                "rem",
+                "--global",
+                "--url",
+                "https://example.com/mcp",
+                "--header",
+                "Authorization=Bearer x"
+            ]
+        );
+        // No environment: Claude Code's JSON has no empty `env` either.
+        let plain = NewMcpServer::stdio("p", "npx", &["x"]);
+        let claude = CodingTool::ClaudeCode.add_args("p", &plain.transport);
+        assert!(!claude[3].contains("env"));
+    }
+
+    #[test]
+    fn secrets_are_masked_in_the_plan_wherever_they_appear() {
+        let server = NewMcpServer {
+            name: "brave".into(),
+            transport: McpTransport::Stdio {
+                command: "npx".into(),
+                args: vec!["--key".into(), "sk-\"quoted\"-1234".into()],
+                env: vec![kv("BRAVE_API_KEY", "sk-\"quoted\"-1234")],
+            },
+            secrets: vec!["sk-\"quoted\"-1234".into()],
+        };
+        for tool in [CodingTool::ClaudeCode, CodingTool::OpenCode] {
+            let plan = plan_for_server(tool, &server).unwrap();
+            let all = format!("{plan:?}");
+            assert!(!all.contains("quoted"), "{tool:?}: {all}");
+            assert!(plan[0].where_.contains(MASK));
+            assert!(plan[1].what.contains("hidden"));
+        }
+        let report = InstallReport {
+            what: "x".into(),
+            ran: "claude mcp add-json brave {\"env\":{\"K\":\"sk-\\\"quoted\\\"-1234\"}}".into(),
+            ok: false,
+            output: "error: bad key sk-\"quoted\"-1234".into(),
+            advice: None,
+        }
+        .masked(&server.secrets);
+        assert!(!report.ran.contains("quoted"), "{}", report.ran);
+        assert!(!report.output.contains("quoted"));
+        // Nothing to hide, nothing changed.
+        assert_eq!(mask("npx -y pkg", &[]), "npx -y pkg");
+        assert_eq!(mask("npx -y pkg", &[String::new()]), "npx -y pkg");
+    }
+
+    #[test]
+    fn an_older_opencode_without_the_flags_is_noticed() {
+        let new =
+            "FLAGS\n  --url string  URL\n  --header key=value  H\n  --env key=value  E\n  --global";
+        let old = "FLAGS\n  --global  Write to the global config";
+        assert!(missing_flags(new, &["--env", "--url", "--header"]).is_empty());
+        assert_eq!(missing_flags(old, &["--env"]), vec!["--env"]);
+        assert_eq!(
+            missing_flags(old, &["--url", "--header"]),
+            vec!["--url", "--header"]
+        );
+        // `--environment` is not `--env`.
+        assert_eq!(missing_flags("--environment", &["--env"]), vec!["--env"]);
+        assert_eq!(
+            CodingTool::OpenCode.flags_needed(&remote("https://a.example", vec![]).transport),
+            vec!["--url"]
+        );
+        assert!(CodingTool::ClaudeCode
+            .flags_needed(&remote("https://a.example", vec![]).transport)
+            .is_empty());
+    }
+
+    #[test]
+    fn a_commented_opencode_config_still_lists_its_servers() {
+        let jsonc = r#"{
+          // My servers
+          "$schema": "https://opencode.ai/config.json", /* a URL is not a comment */
+          "mcp": {
+            "context7": { "type": "remote", "url": "https://mcp.context7.com/mcp", },
+            "files": {
+              "type": "local",
+              "command": ["npx", "-y", "fs", "C:\\Users\\me // not a comment"], // trailing
+            },
+          },
+        }"#;
+        assert!(serde_json::from_str::<serde_json::Value>(jsonc).is_err());
+        let json = read_config(jsonc).unwrap();
+        assert_eq!(json["$schema"], "https://opencode.ai/config.json");
+        let found = servers_in(&json, CodingTool::OpenCode);
+        assert_eq!(
+            found.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            vec!["context7", "files"]
+        );
+        assert!(found[1].command.ends_with("C:\\Users\\me // not a comment"));
+        // Strings that merely look like the things being stripped are left alone.
+        assert_eq!(
+            strip_jsonc(r#"{"a":"x,]","b":"/* no */"}"#),
+            r#"{"a":"x,]","b":"/* no */"}"#
+        );
+        assert!(read_config("not json at all").is_none());
+    }
+
+    #[test]
+    fn opencode_is_read_from_both_of_its_file_names() {
+        let names: Vec<String> = CodingTool::OpenCode
+            .config_candidates()
+            .iter()
+            .map(|p| p.join("/"))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ".config/opencode/opencode.json",
+                ".config/opencode/opencode.jsonc"
+            ]
+        );
     }
 
     #[test]
@@ -967,7 +1568,7 @@ fn tail(text: &str, lines: usize) -> String {
         .to_string()
 }
 
-fn report(
+pub(crate) fn report(
     what: &str,
     program: &std::path::Path,
     args: &[&str],
@@ -980,6 +1581,35 @@ fn report(
         ok,
         advice: advice_for(ok, &output),
         output,
+    }
+}
+
+impl InstallReport {
+    /// The same report with the server's secret values masked in what ran and what came back.
+    pub fn masked(mut self, secrets: &[String]) -> Self {
+        self.ran = mask(&self.ran, secrets);
+        self.output = mask(&self.output, secrets);
+        self
+    }
+}
+
+/// How a coding tool gets installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum InstallMethod {
+    /// `npm install -g`, bringing Node.js with winget first on Windows.
+    Npm,
+    /// The maker's own build, downloaded and checked by GitPilot: no Node.js (Linux).
+    Direct,
+}
+
+/// Direct where GitPilot can do that, npm elsewhere.
+pub fn default_method() -> InstallMethod {
+    if crate::native::available() {
+        InstallMethod::Direct
+    } else {
+        InstallMethod::Npm
     }
 }
 
@@ -1035,7 +1665,14 @@ async fn install_node() -> AppResult<InstallReport> {
 /// Returns every step it took, in order, each with the command it ran and what came back --
 /// including the ones that failed. An install that goes wrong half way should leave the user
 /// knowing exactly which half.
-pub async fn install(tool: CodingTool, phase: impl Fn(String)) -> AppResult<Vec<InstallReport>> {
+pub async fn install(
+    tool: CodingTool,
+    method: InstallMethod,
+    phase: impl Fn(String),
+) -> AppResult<Vec<InstallReport>> {
+    if method == InstallMethod::Direct {
+        return crate::native::install(tool, phase).await;
+    }
     let mut steps = Vec::new();
     let npm = match find_npm() {
         Some(p) => p,
@@ -1156,7 +1793,8 @@ async fn npm_global_bin(npm: &PathBuf) -> Option<PathBuf> {
 
 /// Where a tool's executable is, including the places npm puts one it has just installed.
 fn tool_bin(tool: CodingTool, configured: &str) -> AppResult<PathBuf> {
-    cli::locate(configured, tool.bin(), tool_known(tool))
+    tool.locate(configured)
+        .or_else(|| cli::locate("", tool.bin(), tool_known(tool)))
         .map(|(p, _)| behind_shim(tool, p))
         .ok_or_else(|| {
             AppError::new(
@@ -1205,8 +1843,7 @@ pub async fn mcp_add(
     server: &NewMcpServer,
     configured: &str,
 ) -> AppResult<InstallReport> {
-    check_name(&server.name)?;
-    check_command(&server.command, &server.args)?;
+    check_server(server)?;
     let bin = tool_bin(tool, configured)?;
     let name = server.name.trim().to_string();
     // OpenCode's `mcp add` quietly replaces a server of the same name, and that server is the
@@ -1220,7 +1857,27 @@ pub async fn mcp_add(
             ),
         ));
     }
-    let args = tool.add_args(&name, server.command.trim(), &server.args);
+    // An older OpenCode has no `--env`, `--url` or `--header` and would stop on the unknown flag
+    // -- or worse, read it as part of the command. Asked first, and said in words, rather than
+    // GitPilot writing the entry into its file instead.
+    let needed = tool.flags_needed(&server.transport);
+    if !needed.is_empty() {
+        let (_, help) = run(&bin, &["mcp", "add", "--help"], REGISTER_TIMEOUT).await;
+        let missing = missing_flags(&help, &needed);
+        if !missing.is_empty() {
+            return Err(AppError::new(
+                ErrorKind::InvalidInput,
+                format!(
+                    "This {} has no {} for “mcp add”, so it can't be given this server from GitPilot. Update {} and try again.",
+                    tool.label(),
+                    missing.join(" or "),
+                    tool.label()
+                ),
+            )
+            .with_detail(format!("{} mcp add --help:\n{}", bin.display(), tail(&help, 20))));
+        }
+    }
+    let args = tool.add_args(&name, &server.transport);
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let (ok, output) = run(&bin, &refs, REGISTER_TIMEOUT).await;
     Ok(report(
@@ -1229,7 +1886,8 @@ pub async fn mcp_add(
         &refs,
         ok,
         output,
-    ))
+    )
+    .masked(&server.secrets))
 }
 
 /// Takes one MCP server back out, again through the tool's own command.
@@ -1299,13 +1957,10 @@ pub fn self_command() -> AppResult<PathBuf> {
 /// Registers GitPilot itself with a tool: `<this program> mcp`, which answers over stdio.
 pub async fn register_self(tool: CodingTool, configured: &str) -> AppResult<InstallReport> {
     let exe = self_command()?;
+    let exe = exe.display().to_string();
     mcp_add(
         tool,
-        &NewMcpServer {
-            name: MCP_SERVER_NAME.to_string(),
-            command: exe.display().to_string(),
-            args: vec!["mcp".to_string()],
-        },
+        &NewMcpServer::stdio(MCP_SERVER_NAME, &exe, &["mcp"]),
         configured,
     )
     .await
@@ -1531,8 +2186,8 @@ mod doing_tests {
     /// OpenCode 2.2.5 in a throwaway home directory before 0.8.5 shipped.
     #[test]
     fn the_add_commands_are_the_shapes_the_real_tools_accept() {
-        let args = vec!["-y".to_string(), "a b\"c".to_string()];
-        let claude = CodingTool::ClaudeCode.add_args("files", "npx", &args);
+        let transport = NewMcpServer::stdio("files", "npx", &["-y", "a b\"c"]).transport;
+        let claude = CodingTool::ClaudeCode.add_args("files", &transport);
         assert_eq!(claude[..3], ["mcp", "add-json", "files"]);
         assert_eq!(claude[4..], ["--scope", "user"]);
         let json: serde_json::Value = serde_json::from_str(&claude[3]).unwrap();
@@ -1543,7 +2198,7 @@ mod doing_tests {
             "an awkward argument survives intact"
         );
 
-        let opencode = CodingTool::OpenCode.add_args("files", "npx", &args);
+        let opencode = CodingTool::OpenCode.add_args("files", &transport);
         assert_eq!(
             opencode,
             ["mcp", "add", "files", "--global", "--", "npx", "-y", "a b\"c"]
@@ -1552,11 +2207,7 @@ mod doing_tests {
 
     #[tokio::test]
     async fn a_bad_name_is_refused_before_anything_runs() {
-        let server = NewMcpServer {
-            name: "two words".into(),
-            command: "npx".into(),
-            args: vec![],
-        };
+        let server = NewMcpServer::stdio("two words", "npx", &[]);
         for tool in [CodingTool::ClaudeCode, CodingTool::OpenCode] {
             let e = mcp_add(tool, &server, "/definitely/not/here")
                 .await

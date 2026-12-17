@@ -32,6 +32,42 @@ pub fn editor_open(
     editors::open(&s.tools.editor, &s.tools.editor_path, &root, file)
 }
 
+/// Opens one of the repository's files in the system's own app for it: a PDF in the PDF reader,
+/// a picture in the image viewer. Only document and media types (`editors::is_document`): the
+/// default app for a script is the interpreter, and GitPilot never runs a file by opening it.
+#[tauri::command]
+pub fn file_open_default(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    path: String,
+) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let rel = v::rel_path(&path)?;
+    if !editors::is_document(rel) {
+        return Err(crate::error::AppError::new(
+            crate::error::ErrorKind::InvalidInput,
+            "GitPilot opens documents and pictures in their own app; this file opens in your editor.",
+        ));
+    }
+    let file = state.repo_path(id)?.join(rel);
+    if !file.is_file() {
+        return Err(crate::error::AppError::new(
+            crate::error::ErrorKind::PathNotFound,
+            "That file isn't there any more.",
+        ));
+    }
+    app.opener()
+        .open_path(file.display().to_string(), None::<&str>)
+        .map_err(|e| {
+            crate::error::AppError::new(
+                crate::error::ErrorKind::LaunchFailed,
+                "There's no app on this computer for that kind of file.",
+            )
+            .with_detail(e.to_string())
+        })
+}
+
 /// Opens a terminal window in the repository folder.
 #[tauri::command]
 pub fn terminal_open(state: State<'_, AppState>, id: i64) -> AppResult<()> {

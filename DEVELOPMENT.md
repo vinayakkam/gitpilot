@@ -4,7 +4,9 @@
 
 - **Phase:** 6 — reliability and refinement (implemented on Linux and Windows; Windows verified by the user)
 - **Overall:** core Git workflow, branches, remotes, sync, AI provider integration, Claude Code integration and settings are implemented and verified on Linux against real repositories. Linux packages (deb, AppImage) build and launch.
-- **Current working area:** 0.8.6 (session 20, branch `release/0.8.6`). The MCP server's bugs (Known issues #24) are
+- **Current working area:** 0.8.6 as a full release (session 21, branch `release/0.8.6`, uncommitted): direct Linux
+  installs, the MCP installer reworked, a live per-file token burner, Files' Changed view, documents in their own app,
+  Antigravity IDE. Before that: 0.8.6 (session 20, branch `release/0.8.6`). The MCP server's bugs (Known issues #24) are
   fixed and go out as the pre-release `v0.8.6-1`; the simpler, beginner-friendly installer page (plan.md → 0.8.6) is
   half done (session 20, not released). Also still open: Windows hands-on for 0.8.5.
 - **Most recently completed:** v0.8.5 (session 19, released 2026-12-09, PR #27) — the coding-tools setup switched on, `gitpilot mcp` (GitPilot as a read-only MCP server), npm 12's skipped install scripts handled, OpenCode's missing `mcp remove`, silent overwrite and older config layout handled, the `.cmd` shim bypassed on Windows. Before that: v0.8.3 (session 18) — the same feature merged switched off. Before that: v0.8.2 (session 18) — Graph removed; the Command line and MCP framework reframed around installing Claude Code, OpenCode and the user's MCP servers (still read-only, 0.8.5 does the writing); pre-releases with upgrade and downgrade. Before that: v0.8.1 (session 17) — “Who wrote it” answering instead of failing on files blame can't speak for, a new tree layout for Graph (nested wedges, so limbs cannot cross), the file timeline rebuilt as a timeline, Remove agent credits, Settings → Appearance arranging the sidebar, and a read-only Command line and MCP page for 0.8.5. Before that: v0.8.0 (session 16) — remote control that asks before it changes anything (per-command permissions, a 30 s wait, rate limits, an activity log, a written threat model), remote control between two computers, a file explorer with Open in editor, every file's evolution across commits, a zoomable commit graph, and Antigravity detection. Before that: v0.7.3 (session 15d) — a faster repository list and a redesigned phone app. Before that: v0.7.2 (session 15) — the phone app's endless refresh loop (a new Relay was built every time the computer's name was recorded, resetting and refetching for ever), taps dropped during a background refresh, and Forget on the phone now unpairing it on the computer too. Before that: v0.7.1 (session 15) — pairing that survives a restart (channel derived from the key), several computers in one phone app, a green dot for whether GitPilot is running, and a roomier, self-refreshing phone UI. Before that: v0.7.0 (session 15) — remote control from a paired phone: sealed envelopes over a relay the user owns, QR pairing with no account or token, nine allowed commands onto the app's own functions, Settings → Remote control, and an installable phone app at olittechnologies.co.in/remote/. **Paired and driven from a real phone by the user.** Before that: v0.6.1 (session 14) — fun mode rebuilt: animated, themed scenes that wait for the real result and play a failure (rope snaps, car rolls back and the pusher falls, dog trips, stamp smudges FAILED); heavy push car; thrown ball with a dog that runs. Before that: v0.6.0 (session 13, released) — pull request line comments, suggested changes, replies, ready for review, reviewers, labels, re-run failed checks; background fetch password notice and desktop notifications; small UI overhaul; fun mode. Before that: v0.5.1 (session 12, not released) — auto-fetch every minute by default (15 s and 30 s options), pull request check/review notices, line comments on the PR diff, all PR comments (paged), File or folder in advanced search, one Recover list with backups, focus back after dialogs, keyboard tests. Before that: v0.5.0 (session 11, merged to main as PR #5) — Arch in-app updates through pacman, pull request review + merge, issues, GitHub sign-in for HTTPS git, Recover (reflog), history content search, auto-fetch, editors/terminal/merge tool, beginner tips, large-repo speed, accessibility pass. Before that: v0.4.5 (session 10) — multiple windows, worktrees, submodules, Git LFS, commit signing + Verified, OpenCode in the Assistant; checks gate the installer builds. Before that: v0.4.2 (session 9, released as `v0.4.2`) — GitHub sign-in, clone from your repository list, pull requests (list with checks, create, check out), AI explain, AI pull request descriptions, AI conflict help. Before that: v0.4.0 — Batches A–C: everyday Git (amend, undo, tags, stash selected files, discard hunks/lines, auto-refresh), understanding code (blame, commit graph, compare any refs, image previews), conflicts and history (conflict resolver, edit commits, reset with backups) (session 8). Before that: v0.3.1 — readable update notes, Add to .gitignore (session 7)
@@ -99,6 +101,45 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
 - [~] Documentation and release preparation (README, CLAUDE.md, INSTALL.md, CHANGELOG, this file; CI builds installers and releases on tags; update packages are signed, installers are not — no code-signing certificate)
 
 ## Work log
+
+### Session 21 — 2026-12-17 (0.8.6 toward a full release, branch `release/0.8.6`, not committed)
+
+- User: make 0.8.6 a full release with an improved token burner (live per-file view), direct Linux installs without
+  Node.js, and the pasted MCP-installer brief (preset cards, named inputs, several tools at once, collapsed plan,
+  remote servers and env vars, JSONC, OpenCode package check). Mid-session: Files should show what changed, PDFs
+  should open in a PDF viewer, and Antigravity doesn't open the project.
+- **Checked against the real tools in a throwaway home** (Windows, 2026-12-17): OpenCode 2.5.0 `mcp add --help` lists
+  `--url`, `--header key=value`, `--env key=value` (repeatable; written as `environment` / `headers` under
+  `mcp.servers`); Claude Code 2.1.325 `mcp add-json` takes `{"type":"stdio",…,"env":{}}` and
+  `{"type":"http","url",…,"headers":{}}`. `@opencode/cli` is right: opencode.ai's own update API names it
+  (`opencode-ai` is 1.x).
+- `extend.rs`: `NewMcpServer { name, transport: McpTransport::{Stdio, Remote}, secrets }`, `KeyValue`, `check_url`
+  (https, http only to localhost, no credentials in the URL), `check_pairs`, `check_server`, `mask` (also the
+  JSON-escaped form), `InstallReport::masked`, `missing_flags` (OpenCode's `--help` is asked before a flag it may
+  lack is used), `strip_jsonc` / `read_config`, both OpenCode file names, `InstallMethod` + `default_method`, tools
+  found through `claude_code::locate` / `opencode::locate` (their known install folders).
+- `native.rs` (new): direct installs on Linux, following the official scripts step for step without a shell. Pure
+  parsers tested; **the OpenCode path was run against the real servers** (opt-in test: 127 MB download, SHA-512 matched,
+  `package/bin/opencode` extracted; a wrong checksum deletes the file). Claude Code's `<binary> install` with no
+  terminal could not be run here (WSL has no Rust; running it by hand in WSL was refused by the session's auto mode).
+- Frontend: `AddServer.tsx` (cards, `mcpPresets.ts` with `{key}` inputs, folder picker, tool checkboxes, one result
+  per tool, Show commands), `installParts.tsx` (shared Plan/Done/NextStep/WhatRan), Setup says "No Node.js needed" and
+  offers Install with npm instead.
+- Token burner: `burner.ts` + `TokenBurner.tsx` — file list with states and +/− counts, the current file as a typed
+  diff; Watch live polls status every 2 s (and on `revision`), marks files whose diff changed and the fresh lines.
+- Files: `explorer/changes.ts` — per-folder counts, Changed view built from status (deleted files included).
+- Documents: `file_open_default` (opener plugin's Rust API, `editors::DOCUMENT_EXTENSIONS` only, never executables);
+  `useExternalTools().openFile` routes documents there from Files, Changes and History.
+- **Antigravity:** this machine has Antigravity 2.38 at `%LOCALAPPDATA%\Programs\Antigravity` — Google's agent hub
+  (`resources/app.asar`, deep links and `--ssh-host` only; it ignores a folder argument). Its installer puts the IDE at
+  `Programs\Antigravity IDE\Antigravity IDE.exe` / `~/.local/share/antigravity-ide` (read from the hub's
+  `dist/ideInstall/constants.js`). `editors::is_agent_hub` skips the hub; the IDE paths come first; a clear error when
+  only the hub exists. The Linux binary name inside `~/.local/share/antigravity-ide` is a guess (four candidates).
+- Verified: cargo fmt, clippy `-D warnings`, 385 Rust unit + 83 integration, typecheck, lint, 284 frontend tests,
+  `npm run build`. **Nothing clicked through in the running app.**
+- **Next:** run the app (Linux): Set it up for me on a machine without Node for both tools; add the GitHub card and a
+  custom remote server to both tools; Watch live while Claude Code edits; Files → Changed; open a PDF; Antigravity IDE
+  opening a repository. Then bump to 0.8.6, tag, release.
 
 ### Session 20 — 2026-12-10 (0.8.6 planned)
 
@@ -608,6 +649,12 @@ fixed in 0.8.6-1** (unit tests in `attribution.rs`, integration tests in `tests/
   (subjects and line counts only), but the rule is uneven.
 - Not exercised live: `../` paths. Claude Code's own auto-mode blocked the call before it reached GitPilot;
   `tests/mcp_server.rs` covers it.
+
+25. **0.8.6's new paths that have not been run for real** (session 21): Claude Code's direct install (`native.rs`:
+the download and checksum are the same code as OpenCode's, which was run, but `<claude> install` with stdin closed
+and no terminal has not); either direct install on a real Linux desktop; the Antigravity IDE's Linux binary name;
+`file_open_default` on Linux (xdg-open) and Windows; Watch live against a real agent; remote servers and `--env`
+through the real tools from the app (the argument shapes were run by hand against the real CLIs).
 
 ## Roadmap (agreed with the user, 2026-10-21)
 

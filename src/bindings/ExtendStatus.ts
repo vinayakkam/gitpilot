@@ -22,6 +22,11 @@ serverName: string,
  */
 windows: boolean, 
 /**
+ * The tools can be installed without Node.js, straight from their makers' own downloads
+ * (Linux): `install` does that unless npm is asked for.
+ */
+direct: boolean, 
+/**
  * When npm is missing on Linux: the one command that installs Node.js on this
  * distribution, for the page to show with a Copy button. GitPilot never runs it.
  */

@@ -124,7 +124,7 @@ export function ChangesView() {
     ignore: (fs) => setIgnoreFiles(fs),
     stash: (fs) => setStashFiles(fs),
     blame: (p) => setBlame({ path: p, rev: null }),
-    openInEditor: (p) => tools.editor(p),
+    openInEditor: (p) => tools.openFile(p),
     updateSubmodules: (paths) => void run("Update submodule", () => api.submoduleUpdate(id, paths), { success: "Submodule updated" }),
   };
 

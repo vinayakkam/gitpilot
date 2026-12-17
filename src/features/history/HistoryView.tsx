@@ -31,6 +31,7 @@ import { ResetDialog } from "./ResetDialog";
 import { undoLastCommit } from "@/features/changes/CommitComposer";
 import type { LastCommit } from "@/bindings/LastCommit";
 import { api } from "@/lib/api";
+import { isDocument, viewerName } from "@/lib/documents";
 import { layoutGraph, type GraphRow } from "@/lib/graph";
 import { toAppError } from "@/lib/errors";
 import { absoluteTime, plural, relativeTime, splitPath } from "@/lib/format";
@@ -516,7 +517,7 @@ export function HistoryView() {
                           items: [
                             { label: "Blame (who changed each line)", icon: <ScanSearch size={14} />, disabled: f.change === "deleted" || f.binary, onSelect: () => setBlame({ path: f.path, rev: detail.summary.hash }) },
                             { label: "Show file history", icon: <FileClock size={14} />, onSelect: () => setHistoryPath(f.path) },
-                            { label: "Open in editor", icon: <Code size={14} />, disabled: f.change === "deleted", onSelect: () => tools.editor(f.path) },
+                            { label: isDocument(f.path) ? `Open in ${viewerName(f.path)}` : "Open in editor", icon: <Code size={14} />, disabled: f.change === "deleted", onSelect: () => tools.openFile(f.path) },
                             { label: "Copy path", icon: <Copy size={14} />, onSelect: () => copy(f.path, "Path") },
                           ],
                         });

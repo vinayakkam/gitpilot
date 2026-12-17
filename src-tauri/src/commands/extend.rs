@@ -25,13 +25,16 @@ pub async fn extend_plan(
     extend::plan_for_server(tool, &server)
 }
 
-/// Installs one coding tool, bringing Node.js with it on Windows if npm isn't there.
+/// Installs one coding tool: straight from its maker on Linux, with npm elsewhere (bringing
+/// Node.js with winget on Windows if npm isn't there), or with npm when asked for.
 #[tauri::command]
 pub async fn extend_install(
     tool: extend::CodingTool,
+    method: Option<extend::InstallMethod>,
     on_phase: tauri::ipc::Channel<String>,
 ) -> AppResult<Vec<extend::InstallReport>> {
-    extend::install(tool, |p| {
+    let method = method.unwrap_or_else(extend::default_method);
+    extend::install(tool, method, |p| {
         let _ = on_phase.send(p);
     })
     .await

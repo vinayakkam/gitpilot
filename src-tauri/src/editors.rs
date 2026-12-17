@@ -95,15 +95,22 @@ const KNOWN: &[Known] = &[
     // installed -- the IDE's own "install command in PATH" has used `antigravity`,
     // `antigravity-ide` and `agy-ide` -- so all three are looked for. (`agy` on its own is the
     // separate Antigravity CLI agent, not the editor, and is deliberately not here.)
+    //
+    // Since Antigravity 2 (0.8.6) the name "Antigravity" -- and the old install folder -- belong
+    // to Google's agent hub, which is not an editor and ignores a folder on its command line, so
+    // handing it the repository opened the hub and not the project. The editor is now a separate
+    // install, "Antigravity IDE" (`Antigravity IDE.exe` on Windows, `~/.local/share/antigravity-ide`
+    // on Linux, both per the hub's own installer). `is_agent_hub` keeps the hub out.
     Known {
         id: "antigravity",
-        name: "Antigravity",
-        bins: &["antigravity", "antigravity-ide", "agy-ide"],
+        name: "Antigravity IDE",
+        bins: &["antigravity-ide", "agy-ide", "antigravity"],
         goto: Goto::Flag,
         with_folder: true,
         windows: &[
-            "Programs/Antigravity/Antigravity.exe",
+            "Programs/Antigravity IDE/Antigravity IDE.exe",
             "Programs/Antigravity IDE/Antigravity.exe",
+            "Programs/Antigravity/Antigravity.exe",
             "Antigravity/Antigravity.exe",
         ],
     },
@@ -348,18 +355,63 @@ fn windows_candidates(rel: &[&str]) -> Vec<PathBuf> {
 }
 
 fn find(k: &Known) -> Option<PathBuf> {
+    // Antigravity's agent hub answers to the editor's old name; it is never the editor.
+    let usable = |p: &PathBuf| k.id != "antigravity" || !is_agent_hub(p);
     k.bins
         .iter()
-        .find_map(|b| which::which(b).ok())
+        .filter_map(|b| which::which(b).ok())
+        .find(usable)
         .or_else(|| {
-            cfg!(windows)
-                .then(|| {
-                    windows_candidates(k.windows)
-                        .into_iter()
-                        .find(|p| p.is_file())
-                })
-                .flatten()
+            let mut places = if cfg!(windows) {
+                windows_candidates(k.windows)
+            } else {
+                Vec::new()
+            };
+            places.extend(home_candidates(k.id));
+            places.into_iter().find(|p| p.is_file() && usable(p))
         })
+}
+
+/// Where an editor installs itself inside the home folder on Linux, for the ones that don't put
+/// a command on PATH. Antigravity IDE's own installer unpacks to `~/.local/share/antigravity-ide`.
+fn home_candidates(id: &str) -> Vec<PathBuf> {
+    if cfg!(windows) || id != "antigravity" {
+        return Vec::new();
+    }
+    let Some(home) = crate::cli::home() else {
+        return Vec::new();
+    };
+    let dir = home.join(".local").join("share").join("antigravity-ide");
+    [
+        "bin/antigravity-ide",
+        "antigravity-ide",
+        "bin/antigravity",
+        "antigravity",
+    ]
+    .iter()
+    .map(|rel| dir.join(rel))
+    .collect()
+}
+
+/// Antigravity 2's agent hub rather than an editor: an Electron app whose code is one
+/// `resources/app.asar`, where every VS Code-family editor keeps `resources/app/product.json`.
+/// Looked for beside the program and one folder up (a `bin/` launcher).
+pub fn is_agent_hub(exe: &Path) -> bool {
+    let real = std::fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+    real.ancestors().skip(1).take(2).any(|dir| {
+        let res = dir.join("resources");
+        res.join("app.asar").is_file() && !res.join("app").join("product.json").is_file()
+    })
+}
+
+/// Whether the only Antigravity here is the hub, so the error can say what to install.
+fn only_agent_hub() -> bool {
+    let hub = |p: &PathBuf| p.is_file() && is_agent_hub(p);
+    which::which("antigravity").ok().is_some_and(|p| hub(&p))
+        || (cfg!(windows)
+            && windows_candidates(&["Programs/Antigravity/Antigravity.exe"])
+                .iter()
+                .any(hub))
 }
 
 /// Editors installed on this machine (plus the custom one from Settings, if it exists).
@@ -440,6 +492,12 @@ pub fn open(
             .filter(|k| choice.is_empty() || k.id == choice)
             .find_map(|k| find(k).map(|p| (p, k)));
         let (p, k) = pick.ok_or_else(|| {
+            if choice == "antigravity" && only_agent_hub() {
+                return AppError::new(
+                    ErrorKind::LaunchFailed,
+                    "The Antigravity on this computer is Google's agent app, which can't open a folder from another program. Install Antigravity IDE (Antigravity offers it in its settings), or pick another editor in Settings → Git → External tools.",
+                );
+            }
             AppError::new(
                 ErrorKind::LaunchFailed,
                 if choice.is_empty() {
@@ -459,6 +517,23 @@ pub fn open(
         abs.as_ref().map(|(p, l)| (p.as_path(), *l)),
     );
     spawn(&program, &args, root, "The editor couldn't be started.")
+}
+
+/// File types that belong in their own viewer rather than a code editor: a PDF in a PDF reader,
+/// a picture in an image viewer. Deliberately a list of documents and media and nothing that
+/// runs -- the system's default app for a `.sh`, `.bat` or `.exe` is the program itself.
+pub const DOCUMENT_EXTENSIONS: &[&str] = &[
+    "pdf", "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "ico", "heic", "avif", "mp3",
+    "wav", "ogg", "flac", "m4a", "mp4", "mov", "mkv", "webm", "avi", "doc", "docx", "xls", "xlsx",
+    "ppt", "pptx", "odt", "ods", "odp", "rtf", "epub", "psd", "xcf",
+];
+
+/// Whether a file opens in the system's viewer for it rather than in the editor.
+pub fn is_document(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| DOCUMENT_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// Opens a terminal window in `root`: Windows Terminal or a new console on Windows, the
@@ -656,6 +731,53 @@ mod tests {
             ),
             ["/r", "--goto", "/r/src/a.rs:12"]
         );
+    }
+
+    /// The two layouts, as they are on disk: Antigravity 2.38's hub (2026-12-17, this machine)
+    /// and a VS Code-family editor.
+    #[test]
+    fn antigravitys_agent_hub_is_not_taken_for_the_editor() {
+        let t = tempfile::tempdir().unwrap();
+        let hub = t.path().join("Antigravity");
+        std::fs::create_dir_all(hub.join("resources/bin")).unwrap();
+        std::fs::write(hub.join("resources/app.asar"), "").unwrap();
+        std::fs::write(hub.join("Antigravity.exe"), "").unwrap();
+        assert!(is_agent_hub(&hub.join("Antigravity.exe")));
+
+        let ide = t.path().join("Antigravity IDE");
+        std::fs::create_dir_all(ide.join("resources/app")).unwrap();
+        std::fs::create_dir_all(ide.join("bin")).unwrap();
+        std::fs::write(ide.join("resources/app/product.json"), "{}").unwrap();
+        // Some editors keep an asar beside the app folder; the product.json decides.
+        std::fs::write(ide.join("resources/app.asar"), "").unwrap();
+        std::fs::write(ide.join("Antigravity IDE.exe"), "").unwrap();
+        std::fs::write(ide.join("bin/antigravity-ide"), "").unwrap();
+        assert!(!is_agent_hub(&ide.join("Antigravity IDE.exe")));
+        assert!(!is_agent_hub(&ide.join("bin/antigravity-ide")));
+
+        let k = KNOWN.iter().find(|k| k.id == "antigravity").unwrap();
+        // The new editor's own install folder is looked at first.
+        assert_eq!(k.windows[0], "Programs/Antigravity IDE/Antigravity IDE.exe");
+        assert_eq!(k.bins[0], "antigravity-ide");
+    }
+
+    #[test]
+    fn documents_open_in_their_viewer_and_programs_never_do() {
+        assert!(is_document("docs/Guide.PDF"));
+        assert!(is_document("img/logo.png"));
+        assert!(is_document("report.docx"));
+        for not in [
+            "run.sh",
+            "setup.exe",
+            "x.bat",
+            "a.ps1",
+            "main.rs",
+            "page.html",
+            "Makefile",
+            "pdf",
+        ] {
+            assert!(!is_document(not), "{not}");
+        }
     }
 
     #[test]
