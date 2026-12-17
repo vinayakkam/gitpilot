@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased (0.8.6)
+## 0.8.6 — 2026-12-17
+
+Coding agents, set up and watched from GitPilot: installing them without Node.js on Linux, adding
+their MCP servers from cards, and a Live view in Files that shows which agent is writing what, line
+by line. It also carries everything from the 0.8.6-1 pre-release (at the end).
 
 ### Setting up a coding agent, for someone who has never done it
 - **Settings → Command line and MCP is one button per tool.** Set it up for me installs Claude Code
@@ -11,8 +15,7 @@
   your repositories: "It answered, and can see your 9 repositories."
 - **Signing in to Claude is a step**, with a Sign in button, instead of something to find out about
   later.
-- **Linux without Node.js gets the one command for your distribution** (pacman, apt, dnf, zypper, apk)
-  with a Copy button and Check again. GitPilot still never runs sudo for you.
+- **Node.js is no longer needed on Linux** (see "Installing on Linux without Node.js" below).
 - **Long installs say what they're doing** ("Downloading and installing Claude Code with npm… this
   usually takes a minute or two") instead of a spinner on its own.
 - **A failure GitPilot recognises says what to do next**: npm not allowed to write its global folder,
@@ -72,6 +75,14 @@
   the files (and folders) being written with the writer's avatar.
 - **Replay the last commit** is still there, as the second mode of the Live tab.
 - It only reads. The process list gives names and start times; no command line leaves the backend.
+
+### From the 0.8.6-1 pre-release
+- **A commit that only talks about an agent is no longer credited to it.** Only credit lines
+  (`Co-authored-by:`, `Generated with …`) and the author's own name and address count, in Files →
+  Who wrote it and in the MCP server's `file_credits`.
+- **A path that isn't there says "No such file"** instead of "Not committed yet".
+- **Every MCP tool that takes a file refuses sensitive files** (`.env`, keys) and paths outside the
+  repository.
 
 ## 0.8.6-1 — 2026-12-10 (pre-release)
 

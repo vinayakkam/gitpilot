@@ -149,6 +149,8 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
   file's *first* change after watching began threw (`before.lines` of undefined) and showed nothing — fixed, tested.
 - Screenshots of the OpenCode run were taken with the real frontend fed by a scratch bridge: the demo repository's
   real `git status`/`git diff` and GitPilot's real detector (its test binary). Not the desktop app itself.
+- User: push it and release 0.8.6. Merged `origin/main` (the CHANGELOG release-notes CI), version 0.8.6 everywhere,
+  CHANGELOG section dated with the 0.8.6-1 items folded in. Checks re-run on the merged branch: all pass.
 - **Next:** run the app (Linux): Set it up for me on a machine without Node for both tools; add the GitHub card and a
   custom remote server to both tools; Watch live while Claude Code edits; Files → Changed; open a PDF; Antigravity IDE
   opening a repository. Then bump to 0.8.6, tag, release.
