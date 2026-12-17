@@ -34,6 +34,7 @@ React UI ──invoke()──▶ Tauri commands (src-tauri/src/commands/*) ─�
                                                                       ├─ editors.rs  (code editors, terminal here)
                                                                       ├─ cli.rs      (terminal launch, version probe for CLIs)
                                                                       ├─ native.rs   (Linux: install the coding tools without Node.js)
+                                                                      ├─ agents.rs   (coding agents running in a repository, for Files' Live tab)
                                                                       ├─ claude_code.rs / opencode.rs (coding assistants)
                                                                       ├─ extend.rs   (installing the tools, their MCP servers)
                                                                       ├─ mcp.rs      (`gitpilot mcp`: GitPilot as a read-only MCP server)
@@ -389,6 +390,10 @@ Key decisions:
   `--env`/`--url`/`--header` are checked against its `mcp add --help` first. Config reading tolerates JSONC.
 - Documents open in the system's default app only through `file_open_default`, and only for
   `editors::DOCUMENT_EXTENSIONS` (never a script or a program); `useExternalTools().openFile` picks editor or viewer.
+- Token burner mode (0.8.6) is Files' Live tab, not a dialog: `useLiveWatch` + `LivePanel`. Which agent is writing
+  comes from `agents.rs` (process list: name or package marker, cwd inside the repository, one per agent and
+  folder) -- evidence of who is *running there*, never of who wrote which byte, and worded that way
+  (`agentFor`: closest folder wins). Only names/pids/start times/folders cross IPC, never a command line.
 - Antigravity 2's "Antigravity" is the agent hub, not an editor: `editors::is_agent_hub` (an `app.asar` without
   `resources/app/product.json`) keeps it out of editor detection; the IDE is "Antigravity IDE".
 - Test collection is limited to `src/**` and `remote/src/**` in `vite.config.ts`: a git worktree under `.claude/`

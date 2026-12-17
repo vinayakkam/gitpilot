@@ -7,6 +7,7 @@ import {
   FolderTree,
   History,
   ListCollapse,
+  PenLine,
   RefreshCw,
 } from "lucide-react";
 import type { TreeEntry } from "@/bindings/TreeEntry";
@@ -30,6 +31,10 @@ import { splitPath } from "@/lib/format";
 import { useStore } from "@/store/AppStore";
 import { AttributionPanel } from "./AttributionPanel";
 import { changedTree, changeIndex, changeTone } from "./changes";
+import { LivePanel } from "./LivePanel";
+import { agentColour, agentFor, useLiveWatch, writerFor } from "./useLiveWatch";
+import { Avatar } from "./LivePanel";
+import { takeBurnRequest, TOKEN_BURNER_EVENT } from "@/features/fun/burnTokens";
 import { FileHistoryPanel } from "./FileHistoryPanel";
 
 /** Bytes, in the units a person reads rather than the ones a computer stores. */
@@ -57,7 +62,7 @@ interface Loaded {
 }
 
 export function ExplorerView() {
-  const { activeRepo, status, revision, notify, setHistoryPath, setSection } = useStore();
+  const { activeRepo, status, revision, notify, setHistoryPath, setSection, settings } = useStore();
   const { editor, openFile } = useExternalTools();
   const id = activeRepo?.id;
   const [folders, setFolders] = useState<Record<string, Loaded>>({});
@@ -67,7 +72,42 @@ export function ExplorerView() {
   /** All files, or only what changed. The Changed view starts with every folder open. */
   const [view, setView] = useState<"all" | "changed">("all");
   const [shut, setShut] = useState<Set<string>>(() => new Set());
-  const [tab, setTab] = useState<"history" | "who">("history");
+  const [tab, setTab] = useState<"history" | "who" | "live">("history");
+  /** Token burner mode: Files gets a Live tab and marks the files being written. */
+  const burner = !!settings?.tokenBurner;
+  const live = useLiveWatch(id, burner, revision);
+  const writer = writerFor(live.agents);
+  /** The file the Live tab shows; null follows the agent. */
+  const [liveFocus, setLiveFocus] = useState<string | null>(null);
+
+  // Asked for from the palette or Settings: open on the Live tab, following the agent.
+  useEffect(() => {
+    if (!burner) return;
+    const go = () => {
+      takeBurnRequest();
+      setTab("live");
+      setSelected(null);
+      setLiveFocus(null);
+    };
+    if (takeBurnRequest()) go();
+    window.addEventListener(TOKEN_BURNER_EVENT, go);
+    return () => window.removeEventListener(TOKEN_BURNER_EVENT, go);
+  }, [burner]);
+  useEffect(() => {
+    if (!burner && tab === "live") setTab("history");
+  }, [burner, tab]);
+
+  /** Folders holding a file being written right now. */
+  const hotFolders = useMemo(() => {
+    const out = new Set<string>();
+    if (!burner) return out;
+    for (const f of live.files) {
+      if (!live.hot(f.path)) continue;
+      const parts = f.path.split("/");
+      for (let i = 1; i < parts.length; i++) out.add(parts.slice(0, i).join("/"));
+    }
+    return out;
+  }, [burner, live]);
   const [width, setWidth] = usePanelWidth("explorer", 380, 240, 680);
   const menu = useMenu();
   const [menuFor, setMenuFor] = useState<TreeEntry | null>(null);
@@ -161,8 +201,9 @@ export function ExplorerView() {
     (entry: TreeEntry) => {
       setSelected(entry);
       if (entry.dir) toggle(entry);
+      else if (tab === "live") setLiveFocus(entry.path);
     },
-    [toggle],
+    [toggle, tab],
   );
 
   const collapseAll = () => {
@@ -294,6 +335,7 @@ export function ExplorerView() {
           const isOpen = isOpenDir(entry.path);
           const change = changeFor.get(entry.path);
           const inside = entry.dir ? (index.inFolder.get(entry.path) ?? 0) : 0;
+          const writing = burner && (entry.dir ? hotFolders.has(entry.path) : live.hot(entry.path));
           const active = selected?.path === entry.path;
           return (
             <div
@@ -328,6 +370,21 @@ export function ExplorerView() {
               <span className={cx("min-w-0 flex-1 truncate", entry.ignored && "italic", changeTone(change), inside > 0 && "text-modified")}>
                 {entry.name}
               </span>
+              {writing &&
+                (() => {
+                  const who = entry.dir ? null : agentFor(entry.path, live.agents);
+                  const label = who?.name ?? writer;
+                  return (
+                    <span
+                      title={entry.dir ? `${label} is writing in here` : `${label} is writing this`}
+                      aria-label={entry.dir ? `being written in by ${label}` : `being written by ${label}`}
+                      className="flex shrink-0 items-center gap-1"
+                    >
+                      {who ? <Avatar name={who.name} colour={agentColour(who, live.agents)} size={15} /> : null}
+                      <PenLine size={13} aria-hidden className="animate-pulse text-accent-text" />
+                    </span>
+                  );
+                })()}
               {inside > 0 && (
                 <span
                   className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center gap-0.5 rounded-sm border border-modified/40 px-1 font-mono text-[10px] text-modified"
@@ -434,6 +491,7 @@ export function ExplorerView() {
                 options={[
                   { value: "history", label: "History" },
                   { value: "who", label: "Who wrote it" },
+                  ...(burner ? [{ value: "live" as const, label: "Live" }] : []),
                 ]}
               />
               {/* One button; at a narrow width it keeps the icon and drops the words, rather
@@ -448,9 +506,17 @@ export function ExplorerView() {
               </Button>
             </div>
             <div className="min-h-0 flex-1">
-              {tab === "history" ? <FileHistoryPanel path={selected.path} /> : <AttributionPanel path={selected.path} />}
+              {tab === "live" && id != null ? (
+                <LivePanel repoId={id} live={live} focus={liveFocus ?? selected.path} onFocus={setLiveFocus} />
+              ) : tab === "who" ? (
+                <AttributionPanel path={selected.path} />
+              ) : (
+                <FileHistoryPanel path={selected.path} />
+              )}
             </div>
           </div>
+        ) : burner && id != null ? (
+          <LivePanel repoId={id} live={live} focus={liveFocus} onFocus={setLiveFocus} />
         ) : (
           <EmptyState icon={<FileSearch size={22} />} title="Pick a file">
             Its whole history appears here: every commit that changed it, what each one did, and who is credited with

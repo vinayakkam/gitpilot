@@ -68,6 +68,21 @@ pub fn file_open_default(
         })
 }
 
+/// The coding agents running in this repository right now (Files' live view).
+#[tauri::command]
+pub async fn agents_running(
+    state: State<'_, AppState>,
+    id: i64,
+) -> AppResult<Vec<crate::agents::RunningAgent>> {
+    let root = state.repo_path(id)?;
+    tokio::task::spawn_blocking(move || crate::agents::running_in(&root))
+        .await
+        .map_err(|e| {
+            crate::error::AppError::internal("Couldn't read the process list.")
+                .with_detail(e.to_string())
+        })
+}
+
 /// Opens a terminal window in the repository folder.
 #[tauri::command]
 pub fn terminal_open(state: State<'_, AppState>, id: i64) -> AppResult<()> {

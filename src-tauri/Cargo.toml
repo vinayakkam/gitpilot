@@ -47,6 +47,7 @@ dirs = "7"
 # Installing the coding tools without Node.js on Linux: OpenCode ships as an npm tarball.
 flate2 = "1"
 tar = "0.4"
+sysinfo = { version = "0.36.1", default-features = false, features = ["system"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

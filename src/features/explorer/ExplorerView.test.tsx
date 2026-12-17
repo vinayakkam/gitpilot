@@ -16,6 +16,10 @@ const api = vi.hoisted(() => ({
   commitDiffFile: vi.fn(),
   editorOpen: vi.fn(),
   fileOpenDefault: vi.fn(),
+  agentsRunning: vi.fn(),
+  diffFile: vi.fn(),
+  log: vi.fn(),
+  commitGet: vi.fn(),
   fileAttribution: vi.fn(),
   creditScan: vi.fn(),
   creditStrip: vi.fn(),
@@ -165,6 +169,71 @@ describe("ExplorerView", () => {
     fireEvent.doubleClick(screen.getByText("main.rs"));
     await waitFor(() => expect(api.editorOpen).toHaveBeenCalledWith(1, "src/main.rs", null));
     expect(api.fileOpenDefault).toHaveBeenCalledTimes(1);
+  });
+
+  describe("with token burner mode on", () => {
+    const addLines = (adds: string[]) => ({
+      ...diff,
+      binary: false,
+      additions: adds.length,
+      deletions: 0,
+      hunks: [{ header: "@@", oldStart: 1, oldLines: 0, newStart: 1, newLines: adds.length, section: "", lines: adds.map((content, i) => ({ kind: "add", content, oldNo: null, newNo: i + 1, crlf: false })) }],
+    });
+
+    beforeEach(() => {
+      api.settingsGet.mockResolvedValue({ ...settings, tokenBurner: true });
+      api.status.mockResolvedValue(status([{ path: "README.md", area: "unstaged", change: "modified", conflict: null, origPath: null }] as never));
+      api.diffFile.mockResolvedValue(addLines(["first"]));
+    });
+
+    it("has a Live tab that names the agent at work and marks the file it is writing", async () => {
+      api.agentsRunning.mockResolvedValue([{ id: "claudeCode", name: "Claude Code", pid: 42, started: Math.floor(Date.now() / 1000) - 120, folder: "" }]);
+      const { container } = inStore(<ExplorerView />);
+      // No file picked: Files shows the live view instead of "Pick a file".
+      const agents = await screen.findByRole("list", { name: "Coding agents at work here" });
+      expect(agents.textContent).toMatch(/Claude Code/);
+      expect(agents.textContent).toMatch(/started 2 min ago/);
+      await screen.findByText("README.md", { selector: "[aria-label='Files being worked on'] *" });
+      // The agent writes a line.
+      api.diffFile.mockResolvedValue(addLines(["first", "a line Claude wrote"]));
+      expect(await screen.findByText("a line Claude wrote", {}, { timeout: 5000 })).toBeInTheDocument();
+      expect(screen.getAllByLabelText("being written by Claude Code").length).toBeGreaterThan(0);
+      expect(screen.getByText("Claude Code is writing this")).toBeInTheDocument();
+      await expectNoAxeViolations(container);
+    });
+
+    it("a file that gets its first change after watching began counts as being written", async () => {
+      api.agentsRunning.mockResolvedValue([{ id: "openCode", name: "OpenCode", pid: 7, started: Math.floor(Date.now() / 1000), folder: "" }]);
+      api.status.mockResolvedValue(status([] as never));
+      inStore(<ExplorerView />);
+      await screen.findByText("No changed files.");
+      api.status.mockResolvedValue(status([{ path: "src/main.rs", area: "unstaged", change: "modified", conflict: null, origPath: null }] as never));
+      api.diffFile.mockResolvedValue(addLines(["brand new line"]));
+      expect(await screen.findByText("OpenCode is writing this", {}, { timeout: 5000 })).toBeInTheDocument();
+      expect(screen.getByText(/tokens burned/).textContent).not.toMatch(/^0 tokens/);
+    });
+
+    it("with no agent running, a change is yours", async () => {
+      api.agentsRunning.mockResolvedValue([]);
+      inStore(<ExplorerView />);
+      expect(await screen.findByText(/No coding agent is running in this repository/)).toBeInTheDocument();
+    });
+
+    it("a picked file gets a Live tab beside History", async () => {
+      api.agentsRunning.mockResolvedValue([]);
+      inStore(<ExplorerView />);
+      fireEvent.click(await screen.findByText("README.md", { selector: "[role=treeitem] *" }));
+      fireEvent.click(await screen.findByRole("radio", { name: "Live" }));
+      expect(await screen.findByRole("region", { name: "Live" })).toBeInTheDocument();
+    });
+  });
+
+  it("without token burner mode there is no Live tab and no process list is read", async () => {
+    inStore(<ExplorerView />);
+    fireEvent.click(await screen.findByText("README.md"));
+    await screen.findByRole("radio", { name: "History" });
+    expect(screen.queryByRole("radio", { name: "Live" })).toBeNull();
+    expect(api.agentsRunning).not.toHaveBeenCalled();
   });
 
   it("expands a folder only when it is opened", async () => {

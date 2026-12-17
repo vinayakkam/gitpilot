@@ -59,11 +59,19 @@
   GitPilot was handing the project to it. GitPilot now looks for Antigravity IDE and skips the
   agent app; when only the agent app is installed it says to install Antigravity IDE.
 
-### Token burner
-- **Watch it work file by file.** The burner shows the files the agent is touching, each with its
-  state and +/− count, and the file in hand written out line by line as a diff beside it.
-- **Watch live** follows your working tree while an agent (or you) edits it: files light up as they
-  change and the lines that just appeared are marked. It only reads.
+### Token burner, now in Files
+- **No more pop-up: with token burner mode on, Files has a Live tab**, and shows it whenever no file
+  is picked. It follows your working tree while a coding agent edits it, file by file.
+- **It says which agent is writing.** GitPilot reads the process list for coding agents running in
+  the repository (Claude Code, OpenCode, Codex, Gemini CLI, GitHub Copilot CLI, Qwen Code, Cursor
+  Agent, Antigravity, Aider) and shows each one like a collaborator in a shared spreadsheet: its
+  own colour, an avatar, what it is writing and since when. Two sessions in different folders are
+  two collaborators. With no agent running, a change is yours.
+- **Line by line, under the writer's cursor.** New lines are typed out one at a time beneath a
+  cursor flagged with the agent's name, and each keeps a bar in its writer's colour. The tree marks
+  the files (and folders) being written with the writer's avatar.
+- **Replay the last commit** is still there, as the second mode of the Live tab.
+- It only reads. The process list gives names and start times; no command line leaves the backend.
 
 ## 0.8.6-1 — 2026-12-10 (pre-release)
 

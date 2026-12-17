@@ -137,6 +137,18 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
   only the hub exists. The Linux binary name inside `~/.local/share/antigravity-ide` is a guess (four candidates).
 - Verified: cargo fmt, clippy `-D warnings`, 385 Rust unit + 83 integration, typecheck, lint, 284 frontend tests,
   `npm run build`. **Nothing clicked through in the running app.**
+- Committed as `06333cc`. Screenshots of every change sent to the user (real frontend, stand-in backend).
+- User: show which agent is writing, in Files rather than a pop-up, line by line like several people in a shared
+  sheet; simulate it with OpenCode. `agents.rs` (new, `sysinfo` 0.36): coding-agent processes whose cwd is in the
+  repository, by program name or (node/python) the package on the command line; one per agent and folder; only
+  names, pids, start times and the folder leave it. `agents_running` command. **Run for real:** found this very
+  Claude Code session (Windows), and two real `opencode run` sessions (root and `src/`) in a scratch repository.
+  Frontend: `TokenBurner` dialog deleted; `useLiveWatch` (status + diffs every 2 s, agents every 5 s),
+  `LivePanel` (Live / Replay, `AgentBar` avatars, `LiveLines` typing new lines under a named cursor), Files gets the
+  Live tab and avatars on rows being written; `burnTokens(setSection)` opens it. The OpenCode run caught a bug: a
+  file's *first* change after watching began threw (`before.lines` of undefined) and showed nothing — fixed, tested.
+- Screenshots of the OpenCode run were taken with the real frontend fed by a scratch bridge: the demo repository's
+  real `git status`/`git diff` and GitPilot's real detector (its test binary). Not the desktop app itself.
 - **Next:** run the app (Linux): Set it up for me on a machine without Node for both tools; add the GitHub card and a
   custom remote server to both tools; Watch live while Claude Code edits; Files → Changed; open a PDF; Antigravity IDE
   opening a repository. Then bump to 0.8.6, tag, release.
@@ -654,7 +666,8 @@ fixed in 0.8.6-1** (unit tests in `attribution.rs`, integration tests in `tests/
 the download and checksum are the same code as OpenCode's, which was run, but `<claude> install` with stdin closed
 and no terminal has not); either direct install on a real Linux desktop; the Antigravity IDE's Linux binary name;
 `file_open_default` on Linux (xdg-open) and Windows; Watch live against a real agent; remote servers and `--env`
-through the real tools from the app (the argument shapes were run by hand against the real CLIs).
+through the real tools from the app (the argument shapes were run by hand against the real CLIs). Agent detection on Linux (`/proc/<pid>/cwd`; only Windows was run) and for agents other than Claude Code and
+OpenCode (their program names and package markers are from their documentation, not observed).
 
 ## Roadmap (agreed with the user, 2026-10-21)
 

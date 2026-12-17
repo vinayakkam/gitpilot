@@ -46,6 +46,7 @@ import type { CreditSweep } from "@/bindings/CreditSweep";
 import type { CodingTool } from "@/bindings/CodingTool";
 import type { ExtendStatus } from "@/bindings/ExtendStatus";
 import type { InstallMethod } from "@/bindings/InstallMethod";
+import type { RunningAgent } from "@/bindings/RunningAgent";
 import type { InstallReport } from "@/bindings/InstallReport";
 import type { NewMcpServer } from "@/bindings/NewMcpServer";
 import type { PlanStep } from "@/bindings/PlanStep";
@@ -195,6 +196,8 @@ export const api = {
   editorOpen: (id: number, path: string | null, line: number | null) => invoke<void>("editor_open", { id, path, line }),
   /** Opens a document or picture from the repository in the system's own app for it (PDF reader, image viewer). */
   fileOpenDefault: (id: number, path: string) => invoke<void>("file_open_default", { id, path }),
+  /** Coding agents (Claude Code, OpenCode, Codex…) whose working folder is in this repository. Names only. */
+  agentsRunning: (id: number) => invoke<RunningAgent[]>("agents_running", { id }),
   terminalOpen: (id: number) => invoke<void>("terminal_open", { id }),
   conflictMergetool: (id: number, path: string) => invoke<void>("conflict_mergetool", { id, path }),
   backupRestore: (id: number, name: string) => invoke<void>("backup_restore", { id, name, confirmed: true }),
