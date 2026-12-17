@@ -107,10 +107,13 @@ const INTERPRETERS: &[&str] = &[
 /// Which agent a process is, from its program name and command line. Pure, so it is tested
 /// without starting anything.
 pub fn identify(program: &str, cmd: &[String]) -> Option<(&'static str, &'static str)> {
-    let stem = Path::new(program)
-        .file_name()
-        .map(|n| n.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
+    // Split on both separators: a Windows path read on Linux (or the reverse) still names a
+    // program, and `Path` only knows its own platform's separator.
+    let stem = program
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     let stem = stem.strip_suffix(".exe").unwrap_or(&stem).to_string();
     if let Some(k) = KNOWN.iter().find(|k| k.bins.contains(&stem.as_str())) {
         return Some((k.id, k.name));
