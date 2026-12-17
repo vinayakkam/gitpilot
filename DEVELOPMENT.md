@@ -4,7 +4,7 @@
 
 - **Phase:** 6 — reliability and refinement (implemented on Linux and Windows; Windows verified by the user)
 - **Overall:** core Git workflow, branches, remotes, sync, AI provider integration, Claude Code integration and settings are implemented and verified on Linux against real repositories. Linux packages (deb, AppImage) build and launch.
-- **Current working area:** 0.8.6 as a full release (session 21, branch `release/0.8.6`, uncommitted): direct Linux
+- **Current working area:** v0.8.6 released 2026-12-17 (session 21): direct Linux
   installs, the MCP installer reworked, a live per-file token burner, Files' Changed view, documents in their own app,
   Antigravity IDE. Before that: 0.8.6 (session 20, branch `release/0.8.6`). The MCP server's bugs (Known issues #24) are
   fixed and go out as the pre-release `v0.8.6-1`; the simpler, beginner-friendly installer page (plan.md → 0.8.6) is
@@ -151,6 +151,11 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
   real `git status`/`git diff` and GitPilot's real detector (its test binary). Not the desktop app itself.
 - User: push it and release 0.8.6. Merged `origin/main` (the CHANGELOG release-notes CI), version 0.8.6 everywhere,
   CHANGELOG section dated with the 0.8.6-1 items folded in. Checks re-run on the merged branch: all pass.
+- **Released v0.8.6 (2026-12-17).** PR #30 merged (`a78c6db`), tagged; the first `build-installers.yml` run
+  (50102486308) stopped in the Linux job's Rust tests: `agents::identify` read a Windows test path with `Path`, which
+  on Linux doesn't split on `\\`. Nothing was published. Fixed by splitting on both separators (PR #31, `9e052cc`);
+  the unpublished tag was moved there. Run 50106455970: every job passed, the release is a full release with the
+  CHANGELOG notes, five installers and `latest.json`, and `releases/latest` now serves 0.8.6 to the updater.
 - **Next:** run the app (Linux): Set it up for me on a machine without Node for both tools; add the GitHub card and a
   custom remote server to both tools; Watch live while Claude Code edits; Files → Changed; open a PDF; Antigravity IDE
   opening a repository. Then bump to 0.8.6, tag, release.
