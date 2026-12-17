@@ -1,6 +1,6 @@
 [package]
 name = "gitpilot"
-version = "0.8.6-1"
+version = "0.8.6"
 description = "GitPilot — a desktop Git manager"
 authors = ["OLIT Technologies"]
 license = "MIT"
@@ -44,6 +44,10 @@ sha2 = "0.10"
 tempfile = "3"
 # `gitpilot mcp` finds the app's data the way Tauri does (same crate, same version).
 dirs = "7"
+# Installing the coding tools without Node.js on Linux: OpenCode ships as an npm tarball.
+flate2 = "1"
+tar = "0.4"
+sysinfo = { version = "0.36.1", default-features = false, features = ["system"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

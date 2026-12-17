@@ -10,7 +10,7 @@ import { ErrorNotice } from "@/components/ui/Misc";
 import { Spinner } from "@/components/ui/Spinner";
 import { api } from "@/lib/api";
 import { useAsync } from "@/lib/useAsync";
-import { burnTokens } from "@/features/fun/TokenBurner";
+import { burnTokens } from "@/features/fun/burnTokens";
 import { plural } from "@/lib/format";
 import { allowDesktopNotifications } from "@/lib/desktopNotify";
 import { useStore, type SettingsTab } from "@/store/AppStore";
@@ -97,7 +97,7 @@ export function SettingsView() {
 }
 
 function GeneralPane({ settings, set }: PaneProps) {
-  const { repos, setPage, notify } = useStore();
+  const { repos, setPage, notify, setSection } = useStore();
   return (
     <>
       <PaneHeader title="General" />
@@ -138,13 +138,13 @@ function GeneralPane({ settings, set }: PaneProps) {
         />
         <Switch
           label="Token burner mode"
-          description="Watch an agent write your last commit out again, line by line, with a counter of the tokens it isn't spending. Nothing is called and nothing changes. Kashish thought this is fun."
+          description="Files gets a Live tab: watch a coding agent write, file by file, and see which agent it is (Claude Code, OpenCode, Codex…). Or replay your last commit being written, with a counter of the tokens nobody is spending. It only reads. Kashish thought this is fun."
           checked={settings.tokenBurner}
           onChange={(tokenBurner) => void set({ tokenBurner })}
         />
         {settings.tokenBurner && (
           <div>
-            <Button size="sm" icon={<Flame size={14} />} onClick={burnTokens}>
+            <Button size="sm" icon={<Flame size={14} />} onClick={() => burnTokens(setSection)}>
               Burn some tokens
             </Button>
           </div>

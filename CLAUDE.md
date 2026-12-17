@@ -33,6 +33,8 @@ React UI ──invoke()──▶ Tauri commands (src-tauri/src/commands/*) ─�
                                                                       ├─ github_pr.rs (PR review, merge, issues)
                                                                       ├─ editors.rs  (code editors, terminal here)
                                                                       ├─ cli.rs      (terminal launch, version probe for CLIs)
+                                                                      ├─ native.rs   (Linux: install the coding tools without Node.js)
+                                                                      ├─ agents.rs   (coding agents running in a repository, for Files' Live tab)
                                                                       ├─ claude_code.rs / opencode.rs (coding assistants)
                                                                       ├─ extend.rs   (installing the tools, their MCP servers)
                                                                       ├─ mcp.rs      (`gitpilot mcp`: GitPilot as a read-only MCP server)
@@ -381,6 +383,22 @@ Key decisions:
   for — the frontend takes it from the status it already holds.
 - `git/timeline.rs` has no page offset: git's `--follow` silently ignores `--skip`, so "show older" asks for a
   longer list. Each row carries the path the file had at that commit, which is the path the per-commit diff needs.
+- Direct installs (0.8.6, `native.rs`): on Linux `extend::install` defaults to `InstallMethod::Direct` — the
+  maker's own build, its published checksum checked while streaming, Claude Code set up by its own `install`,
+  OpenCode's `package/bin/opencode` (and nothing else) taken out of the registry tarball into `~/.opencode/bin`. No
+  shell, no sudo, no profile edits; a mismatched download is deleted. Hosts are fixed constants and OpenCode's package
+  name must be one of `OPENCODE_PACKAGES`.
+- MCP servers (0.8.6): `NewMcpServer { name, transport: McpTransport::{Stdio, Remote}, secrets }`. `secrets` are masked
+  (`extend::mask`) in every plan and report; the tools themselves still store them in their own files. OpenCode's
+  `--env`/`--url`/`--header` are checked against its `mcp add --help` first. Config reading tolerates JSONC.
+- Documents open in the system's default app only through `file_open_default`, and only for
+  `editors::DOCUMENT_EXTENSIONS` (never a script or a program); `useExternalTools().openFile` picks editor or viewer.
+- Token burner mode (0.8.6) is Files' Live tab, not a dialog: `useLiveWatch` + `LivePanel`. Which agent is writing
+  comes from `agents.rs` (process list: name or package marker, cwd inside the repository, one per agent and
+  folder) -- evidence of who is *running there*, never of who wrote which byte, and worded that way
+  (`agentFor`: closest folder wins). Only names/pids/start times/folders cross IPC, never a command line.
+- Antigravity 2's "Antigravity" is the agent hub, not an editor: `editors::is_agent_hub` (an `app.asar` without
+  `resources/app/product.json`) keeps it out of editor detection; the IDE is "Antigravity IDE".
 - Test collection is limited to `src/**` and `remote/src/**` in `vite.config.ts`: a git worktree under `.claude/`
   is a second copy of every test file.
 

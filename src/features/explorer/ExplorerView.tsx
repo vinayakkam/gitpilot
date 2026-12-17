@@ -7,10 +7,10 @@ import {
   FolderTree,
   History,
   ListCollapse,
+  PenLine,
   RefreshCw,
 } from "lucide-react";
 import type { TreeEntry } from "@/bindings/TreeEntry";
-import type { ChangeType } from "@/bindings/ChangeType";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import { Menu, useMenu, type MenuItem } from "@/components/ui/Menu";
@@ -25,10 +25,16 @@ import { cx } from "@/components/ui/cx";
 import { useExternalTools } from "@/features/tools/useExternalTools";
 import { api } from "@/lib/api";
 import type { AppError } from "@/bindings/AppError";
+import { isDocument, viewerName } from "@/lib/documents";
 import { toAppError } from "@/lib/errors";
 import { splitPath } from "@/lib/format";
 import { useStore } from "@/store/AppStore";
 import { AttributionPanel } from "./AttributionPanel";
+import { changedTree, changeIndex, changeTone } from "./changes";
+import { LivePanel } from "./LivePanel";
+import { agentColour, agentFor, useLiveWatch, writerFor } from "./useLiveWatch";
+import { Avatar } from "./LivePanel";
+import { takeBurnRequest, TOKEN_BURNER_EVENT } from "@/features/fun/burnTokens";
 import { FileHistoryPanel } from "./FileHistoryPanel";
 
 /** Bytes, in the units a person reads rather than the ones a computer stores. */
@@ -56,25 +62,62 @@ interface Loaded {
 }
 
 export function ExplorerView() {
-  const { activeRepo, status, revision, notify, setHistoryPath, setSection } = useStore();
-  const { editor } = useExternalTools();
+  const { activeRepo, status, revision, notify, setHistoryPath, setSection, settings } = useStore();
+  const { editor, openFile } = useExternalTools();
   const id = activeRepo?.id;
   const [folders, setFolders] = useState<Record<string, Loaded>>({});
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<TreeEntry | null>(null);
   const [filter, setFilter] = useState("");
-  const [tab, setTab] = useState<"history" | "who">("history");
+  /** All files, or only what changed. The Changed view starts with every folder open. */
+  const [view, setView] = useState<"all" | "changed">("all");
+  const [shut, setShut] = useState<Set<string>>(() => new Set());
+  const [tab, setTab] = useState<"history" | "who" | "live">("history");
+  /** Token burner mode: Files gets a Live tab and marks the files being written. */
+  const burner = !!settings?.tokenBurner;
+  const live = useLiveWatch(id, burner, revision);
+  const writer = writerFor(live.agents);
+  /** The file the Live tab shows; null follows the agent. */
+  const [liveFocus, setLiveFocus] = useState<string | null>(null);
+
+  // Asked for from the palette or Settings: open on the Live tab, following the agent.
+  useEffect(() => {
+    if (!burner) return;
+    const go = () => {
+      takeBurnRequest();
+      setTab("live");
+      setSelected(null);
+      setLiveFocus(null);
+    };
+    if (takeBurnRequest()) go();
+    window.addEventListener(TOKEN_BURNER_EVENT, go);
+    return () => window.removeEventListener(TOKEN_BURNER_EVENT, go);
+  }, [burner]);
+  useEffect(() => {
+    if (!burner && tab === "live") setTab("history");
+  }, [burner, tab]);
+
+  /** Folders holding a file being written right now. */
+  const hotFolders = useMemo(() => {
+    const out = new Set<string>();
+    if (!burner) return out;
+    for (const f of live.files) {
+      if (!live.hot(f.path)) continue;
+      const parts = f.path.split("/");
+      for (let i = 1; i < parts.length; i++) out.add(parts.slice(0, i).join("/"));
+    }
+    return out;
+  }, [burner, live]);
   const [width, setWidth] = usePanelWidth("explorer", 380, 240, 680);
   const menu = useMenu();
   const [menuFor, setMenuFor] = useState<TreeEntry | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  /** The working-tree change, if any, that Changes would show for a path. */
-  const changeFor = useMemo(() => {
-    const m = new Map<string, ChangeType>();
-    for (const f of status?.files ?? []) m.set(f.path, f.change);
-    return m;
-  }, [status]);
+  /** The working-tree change, if any, that Changes would show for a path, and per folder how many. */
+  const index = useMemo(() => changeIndex(status?.files ?? []), [status]);
+  const changeFor = index.byPath;
+  const changed = useMemo(() => changedTree(index), [index]);
+  const changedCount = index.byPath.size;
 
   const load = useCallback(
     async (key: string) => {
@@ -101,6 +144,14 @@ export function ExplorerView() {
 
   const toggle = useCallback(
     (entry: TreeEntry) => {
+      if (view === "changed") {
+        setShut((cur) => {
+          const next = new Set(cur);
+          if (!next.delete(entry.path)) next.add(entry.path);
+          return next;
+        });
+        return;
+      }
       setOpen((cur) => {
         const next = new Set(cur);
         if (next.has(entry.path)) {
@@ -112,8 +163,9 @@ export function ExplorerView() {
         return next;
       });
     },
-    [folders, load],
+    [folders, load, view],
   );
+  const isOpenDir = useCallback((path: string) => (view === "changed" ? !shut.has(path) : open.has(path)), [view, shut, open]);
 
   // The visible rows, flattened depth-first, so one list handles keyboard navigation.
   //
@@ -126,11 +178,12 @@ export function ExplorerView() {
     const walk = (key: string, depth: number): boolean => {
       let any = false;
       const start = out.length;
-      for (const entry of folders[key]?.entries ?? []) {
+      const kids = view === "changed" ? (changed[key] ?? []) : (folders[key]?.entries ?? []);
+      for (const entry of kids) {
         if (entry.dir) {
           const mark = out.length;
           out.push({ entry, depth });
-          const inside = open.has(entry.path) ? walk(entry.path, depth + 1) : false;
+          const inside = isOpenDir(entry.path) ? walk(entry.path, depth + 1) : false;
           if (needle && !inside && !matches(entry)) out.splice(mark, out.length - mark);
           else any = true;
         } else if (matches(entry)) {
@@ -142,14 +195,15 @@ export function ExplorerView() {
     };
     walk("", 0);
     return out;
-  }, [folders, open, needle]);
+  }, [folders, needle, view, changed, isOpenDir]);
 
   const activate = useCallback(
     (entry: TreeEntry) => {
       setSelected(entry);
       if (entry.dir) toggle(entry);
+      else if (tab === "live") setLiveFocus(entry.path);
     },
-    [toggle],
+    [toggle, tab],
   );
 
   const collapseAll = () => {
@@ -159,6 +213,9 @@ export function ExplorerView() {
 
   const itemsFor = useCallback(
     (entry: TreeEntry): MenuItem[] => [
+      ...(!entry.dir && isDocument(entry.path)
+        ? [{ label: `Open in ${viewerName(entry.path)}`, icon: <ExternalLink size={14} />, onSelect: () => openFile(entry.path) } satisfies MenuItem]
+        : []),
       {
         label: entry.dir ? "Open folder in editor" : "Open in editor",
         icon: <ExternalLink size={14} />,
@@ -212,7 +269,7 @@ export function ExplorerView() {
         },
       },
     ],
-    [editor, notify, setHistoryPath, setSection],
+    [editor, openFile, notify, setHistoryPath, setSection],
   );
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -230,12 +287,12 @@ export function ExplorerView() {
     } else if (e.key === "End") {
       e.preventDefault();
       go(rows.length - 1);
-    } else if (e.key === "ArrowRight" && selected?.dir && !open.has(selected.path)) {
+    } else if (e.key === "ArrowRight" && selected?.dir && !isOpenDir(selected.path)) {
       e.preventDefault();
       toggle(selected);
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
-      if (selected?.dir && open.has(selected.path)) {
+      if (selected?.dir && isOpenDir(selected.path)) {
         toggle(selected);
       } else if (selected) {
         // Out of a file, or out of a closed folder, means up to the folder holding it.
@@ -246,16 +303,18 @@ export function ExplorerView() {
     } else if (e.key === "Enter" && selected) {
       e.preventDefault();
       if (selected.dir) toggle(selected);
-      else editor(selected.path);
+      else openFile(selected.path);
     }
   };
 
   const root = folders[""];
   let left: ReactNode;
-  if (root?.error) left = <ErrorNotice className="m-3" error={root.error} />;
-  else if (!root) left = <Spinner label="Reading the folder" />;
+  if (view === "all" && root?.error) left = <ErrorNotice className="m-3" error={root.error} />;
+  else if (view === "all" && !root) left = <Spinner label="Reading the folder" />;
   else if (rows.length === 0)
-    left = needle ? (
+    left = view === "changed" && !needle ? (
+      <EmptyState title="Nothing is changed">Every file matches the last commit. Edited, new and deleted files appear here as soon as they change.</EmptyState>
+    ) : needle ? (
       <EmptyState title="No matching files">
         Nothing in the folders you have open matches “{filter}”. Open a folder to search inside it.
       </EmptyState>
@@ -273,8 +332,10 @@ export function ExplorerView() {
         className="min-h-0 flex-1 overflow-auto py-1 outline-none"
       >
         {rows.map(({ entry, depth }) => {
-          const isOpen = open.has(entry.path);
+          const isOpen = isOpenDir(entry.path);
           const change = changeFor.get(entry.path);
+          const inside = entry.dir ? (index.inFolder.get(entry.path) ?? 0) : 0;
+          const writing = burner && (entry.dir ? hotFolders.has(entry.path) : live.hot(entry.path));
           const active = selected?.path === entry.path;
           return (
             <div
@@ -284,7 +345,7 @@ export function ExplorerView() {
               aria-selected={active}
               aria-expanded={entry.dir ? isOpen : undefined}
               onClick={() => activate(entry)}
-              onDoubleClick={() => !entry.dir && editor(entry.path)}
+              onDoubleClick={() => !entry.dir && openFile(entry.path)}
               onContextMenu={(e) => {
                 setMenuFor(entry);
                 setSelected(entry);
@@ -306,7 +367,34 @@ export function ExplorerView() {
                 <TreeCaret open={isOpen} hidden={!entry.dir} />
                 <FileGlyph name={entry.name} dir={entry.dir} open={isOpen} link={entry.link} />
               </span>
-              <span className={cx("min-w-0 flex-1 truncate", entry.ignored && "italic")}>{entry.name}</span>
+              <span className={cx("min-w-0 flex-1 truncate", entry.ignored && "italic", changeTone(change), inside > 0 && "text-modified")}>
+                {entry.name}
+              </span>
+              {writing &&
+                (() => {
+                  const who = entry.dir ? null : agentFor(entry.path, live.agents);
+                  const label = who?.name ?? writer;
+                  return (
+                    <span
+                      title={entry.dir ? `${label} is writing in here` : `${label} is writing this`}
+                      aria-label={entry.dir ? `being written in by ${label}` : `being written by ${label}`}
+                      className="flex shrink-0 items-center gap-1"
+                    >
+                      {who ? <Avatar name={who.name} colour={agentColour(who, live.agents)} size={15} /> : null}
+                      <PenLine size={13} aria-hidden className="animate-pulse text-accent-text" />
+                    </span>
+                  );
+                })()}
+              {inside > 0 && (
+                <span
+                  className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center gap-0.5 rounded-sm border border-modified/40 px-1 font-mono text-[10px] text-modified"
+                  title={`${inside} changed ${inside === 1 ? "file" : "files"} inside`}
+                  aria-label={`${inside} changed ${inside === 1 ? "file" : "files"} inside`}
+                >
+                  <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-modified" />
+                  {inside}
+                </span>
+              )}
               {change ? (
                 <StatusGlyph change={change} />
               ) : !entry.tracked && !entry.ignored ? (
@@ -338,18 +426,36 @@ export function ExplorerView() {
   return (
     <div className="flex h-full min-h-0">
       <div className="flex min-h-0 flex-col" style={{ width }}>
+        <div className="flex items-center gap-1.5 border-b border-border px-2 pt-1.5">
+          <Segmented
+            size="sm"
+            label="Which files to show"
+            value={view}
+            onChange={(v) => {
+              setView(v);
+              setShut(new Set());
+            }}
+            options={[
+              { value: "all", label: "All files" },
+              { value: "changed", label: changedCount > 0 ? `Changed (${changedCount})` : "Changed" },
+            ]}
+          />
+        </div>
         <div className="flex items-center gap-1.5 border-b border-border px-2 py-1.5">
           <SearchField
             value={filter}
             onChange={setFilter}
-            placeholder="Filter the open folders…"
+            placeholder={view === "changed" ? "Filter the changed files…" : "Filter the open folders…"}
             label="Filter files"
           />
           <IconButton
             label="Collapse every folder"
             icon={<ListCollapse size={14} />}
-            disabled={open.size === 0 && !filter}
-            onClick={collapseAll}
+            disabled={view === "all" && open.size === 0 && !filter}
+            onClick={() => {
+              if (view === "changed") setShut(new Set(index.inFolder.keys()));
+              else collapseAll();
+            }}
           />
           <IconButton
             label="Refresh"
@@ -385,23 +491,32 @@ export function ExplorerView() {
                 options={[
                   { value: "history", label: "History" },
                   { value: "who", label: "Who wrote it" },
+                  ...(burner ? [{ value: "live" as const, label: "Live" }] : []),
                 ]}
               />
               {/* One button; at a narrow width it keeps the icon and drops the words, rather
                   than pushing the tabs off the end of the row. */}
               <Button
                 size="sm"
-                aria-label="Open in editor"
+                aria-label={isDocument(selected.path) ? `Open in ${viewerName(selected.path)}` : "Open in editor"}
                 icon={<ExternalLink size={14} />}
-                onClick={() => editor(selected.path)}
+                onClick={() => openFile(selected.path)}
               >
-                <span className="hidden @[34rem]:inline">Open in editor</span>
+                <span className="hidden @[34rem]:inline">{isDocument(selected.path) ? `Open in ${viewerName(selected.path)}` : "Open in editor"}</span>
               </Button>
             </div>
             <div className="min-h-0 flex-1">
-              {tab === "history" ? <FileHistoryPanel path={selected.path} /> : <AttributionPanel path={selected.path} />}
+              {tab === "live" && id != null ? (
+                <LivePanel repoId={id} live={live} focus={liveFocus ?? selected.path} onFocus={setLiveFocus} />
+              ) : tab === "who" ? (
+                <AttributionPanel path={selected.path} />
+              ) : (
+                <FileHistoryPanel path={selected.path} />
+              )}
             </div>
           </div>
+        ) : burner && id != null ? (
+          <LivePanel repoId={id} live={live} focus={liveFocus} onFocus={setLiveFocus} />
         ) : (
           <EmptyState icon={<FileSearch size={22} />} title="Pick a file">
             Its whole history appears here: every commit that changed it, what each one did, and who is credited with

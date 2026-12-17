@@ -1,5 +1,6 @@
 //! GitPilot backend.
 
+pub mod agents;
 pub mod ai;
 pub mod claude_code;
 pub mod cli;
@@ -12,6 +13,7 @@ pub mod git;
 pub mod github;
 pub mod github_pr;
 pub mod mcp;
+pub mod native;
 pub mod opencode;
 pub mod remote;
 pub mod secrets;
@@ -158,6 +160,8 @@ pub fn run() {
             commands::remote::remote_control_run,
             commands::tools::editor_list,
             commands::tools::editor_open,
+            commands::tools::file_open_default,
+            commands::tools::agents_running,
             commands::tools::terminal_open,
             commands::tools::conflict_mergetool,
             commands::history::backup_list,

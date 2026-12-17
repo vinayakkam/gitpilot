@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased (0.8.6)
+## 0.8.6 — 2026-12-17
+
+Coding agents, set up and watched from GitPilot: installing them without Node.js on Linux, adding
+their MCP servers from cards, and a Live view in Files that shows which agent is writing what, line
+by line. It also carries everything from the 0.8.6-1 pre-release (at the end).
 
 ### Setting up a coding agent, for someone who has never done it
 - **Settings → Command line and MCP is one button per tool.** Set it up for me installs Claude Code
@@ -11,8 +15,7 @@
   your repositories: "It answered, and can see your 9 repositories."
 - **Signing in to Claude is a step**, with a Sign in button, instead of something to find out about
   later.
-- **Linux without Node.js gets the one command for your distribution** (pacman, apt, dnf, zypper, apk)
-  with a Copy button and Check again. GitPilot still never runs sudo for you.
+- **Node.js is no longer needed on Linux** (see "Installing on Linux without Node.js" below).
 - **Long installs say what they're doing** ("Downloading and installing Claude Code with npm… this
   usually takes a minute or two") instead of a spinner on its own.
 - **A failure GitPilot recognises says what to do next**: npm not allowed to write its global folder,
@@ -23,6 +26,63 @@
 - **OpenCode's configuration file opens from GitPilot**, since OpenCode has no command for removing
   a server.
 - The servers each tool knows, Add a server and GitPilot's own tools are under Advanced.
+
+### Installing on Linux without Node.js
+- **Set it up for me no longer needs Node.js on Linux.** GitPilot downloads Claude Code from
+  `downloads.claude.ai` and OpenCode from the npm registry itself, checks each download against the
+  checksum its maker published (SHA-256 and SHA-512), and installs it in your home folder
+  (`~/.local/bin` and `~/.opencode/bin`, where the official installers put them). No shell script,
+  no sudo, nothing outside your home folder. A download that doesn't match is deleted, never run.
+  Install with npm instead is still one click away when npm is there.
+
+### Adding MCP servers
+- **Servers are cards.** Pick one and it asks only for what it needs: a folder (with a folder
+  picker), or a token. The program and its arguments are behind Custom server.
+- **Remote servers and environment variables.** Custom server takes a program with environment
+  variables, or an `https://` address with headers (plain `http://` only for this computer). A value
+  marked secret is hidden in every command GitPilot shows and reports. New card: GitHub, with your
+  personal access token.
+- **Several tools at once.** Tick Claude Code and OpenCode, press Install once, and read one line
+  per tool. A tool that isn't installed, or already has the server, can't be ticked.
+- **The commands are behind Show commands** instead of always on screen.
+- **A commented OpenCode config lists its servers.** `opencode.jsonc` is read as well as
+  `opencode.json`, comments and trailing commas allowed.
+
+### Files
+- **Folders say when something inside them changed**, with how many files, without opening them,
+  and changed file names take their change's colour beside the letter.
+- **A Changed view** lists every changed file in its folders, deleted files included.
+- **PDFs, pictures, office documents and media open in their own app** (your PDF reader, image
+  viewer…) from Files, Changes and History; code still opens in your editor. Only those types:
+  GitPilot never opens a script or a program this way.
+
+### Antigravity
+- **Open in editor opens the project in Antigravity IDE again.** Since Antigravity 2 the program
+  called Antigravity is Google's agent app, which can't open a folder from another program, and
+  GitPilot was handing the project to it. GitPilot now looks for Antigravity IDE and skips the
+  agent app; when only the agent app is installed it says to install Antigravity IDE.
+
+### Token burner, now in Files
+- **No more pop-up: with token burner mode on, Files has a Live tab**, and shows it whenever no file
+  is picked. It follows your working tree while a coding agent edits it, file by file.
+- **It says which agent is writing.** GitPilot reads the process list for coding agents running in
+  the repository (Claude Code, OpenCode, Codex, Gemini CLI, GitHub Copilot CLI, Qwen Code, Cursor
+  Agent, Antigravity, Aider) and shows each one like a collaborator in a shared spreadsheet: its
+  own colour, an avatar, what it is writing and since when. Two sessions in different folders are
+  two collaborators. With no agent running, a change is yours.
+- **Line by line, under the writer's cursor.** New lines are typed out one at a time beneath a
+  cursor flagged with the agent's name, and each keeps a bar in its writer's colour. The tree marks
+  the files (and folders) being written with the writer's avatar.
+- **Replay the last commit** is still there, as the second mode of the Live tab.
+- It only reads. The process list gives names and start times; no command line leaves the backend.
+
+### From the 0.8.6-1 pre-release
+- **A commit that only talks about an agent is no longer credited to it.** Only credit lines
+  (`Co-authored-by:`, `Generated with …`) and the author's own name and address count, in Files →
+  Who wrote it and in the MCP server's `file_credits`.
+- **A path that isn't there says "No such file"** instead of "Not committed yet".
+- **Every MCP tool that takes a file refuses sensitive files** (`.env`, keys) and paths outside the
+  repository.
 
 ## 0.8.6-1 — 2026-12-10 (pre-release)
 
