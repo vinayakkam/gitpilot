@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expectNoAxeViolations } from "@/test/axe";
-import { FunGate, fetchTimeline, ordinal, progressAlong, rollBack } from "./FunGate";
+import { FunGate, exitAt, fetchTimeline, flagPath, isMilestone, ordinal, progressAlong, rollBack, stashAt } from "./FunGate";
 
 vi.mock("@/store/AppStore", () => ({ useStore: () => ({ settings: null }) }));
 
@@ -113,4 +113,61 @@ describe("FunGate", () => {
     render(<FunGate kind="fetch" action={noop} onClose={noop} onSkip={noop} onCancel={noop} />);
     await expectNoAxeViolations();
   });
+});
+
+describe("new scenes' geometry", () => {
+  it("the exit leaves the highway, the box goes up the ramp onto the shelf", () => {
+    expect(exitAt(0)).toEqual([50, 164]);
+    expect(exitAt(1)).toEqual([318, 40]);
+    expect(stashAt(0)).toEqual([100, 181]);
+    expect(stashAt(1)).toEqual([300, 112]);
+    expect(stashAt(0.82)[1]).toBeCloseTo(112);
+    expect(flagPath(60, 30, 0, 2)).toMatch(/^M0 0 .* Z$/);
+  });
+  it("milestones are round counts", () => {
+    expect([1, 9, 10, 11, 25, 50, 100, 999, 1000, 3000].map(isMilestone)).toEqual([false, false, true, false, true, true, true, false, true, true]);
+  });
+});
+
+describe.each([
+  ["branch", "Take the exit", { label: "feature/login" }, /Off onto feature\/login!/],
+  ["tag", "Raise the flag", { label: "v1.2.0" }, /v1.2.0 is flying high!/],
+  ["stash", "Pack your changes away", { count: 2 }, /Packed away 2 files/],
+] as const)("the %s scene", (kind, title, info, done) => {
+  it("runs the action at the end of the drag and says what happened", async () => {
+    vi.useFakeTimers();
+    const action = vi.fn(() => Promise.resolve(true));
+    const close = vi.fn();
+    const { container } = render(<FunGate kind={kind} info={info} action={action} onClose={close} onSkip={noop} onCancel={noop} />);
+    const handle = screen.getByRole("slider", { name: title });
+    for (let i = 0; i < 9; i++) fireEvent.keyDown(handle, { key: "ArrowRight" });
+    expect(action).not.toHaveBeenCalled();
+    fireEvent.keyDown(handle, { key: "ArrowRight" });
+    expect(action).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(700));
+    expect(screen.getByText(done)).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    expect(close).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+    await expectNoAxeViolations(container);
+  });
+
+  it("plays its failure", async () => {
+    vi.useFakeTimers();
+    render(<FunGate kind={kind} info={info} action={() => Promise.resolve(false)} onClose={noop} onSkip={noop} onCancel={noop} />);
+    fireEvent.keyDown(screen.getByRole("slider"), { key: "End" });
+    await act(() => vi.advanceTimersByTimeAsync(700));
+    expect(screen.getByText(/wasn't created|nothing was stashed/)).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+});
+
+it("a tenth success is a milestone", async () => {
+  vi.useFakeTimers();
+  localStorage.setItem("gitpilot.funCounts", JSON.stringify({ tag: 9 }));
+  render(<FunGate kind="tag" info={{ label: "v2" }} action={() => Promise.resolve(true)} onClose={noop} onSkip={noop} onCancel={noop} />);
+  fireEvent.keyDown(screen.getByRole("slider"), { key: "End" });
+  await act(() => vi.advanceTimersByTimeAsync(700));
+  expect(screen.getByText(/your 10th tag in fun mode: a milestone!/)).toBeInTheDocument();
+  vi.useRealTimers();
 });
