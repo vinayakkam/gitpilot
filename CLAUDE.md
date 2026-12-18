@@ -35,6 +35,7 @@ React UI ──invoke()──▶ Tauri commands (src-tauri/src/commands/*) ─�
                                                                       ├─ cli.rs      (terminal launch, version probe for CLIs)
                                                                       ├─ native.rs   (Linux: install the coding tools without Node.js)
                                                                       ├─ agents.rs   (coding agents running in a repository, for Files' Live tab)
+                                                                      ├─ claude_sessions.rs (Claude Code sessions/subagents and their models, from its transcripts)
                                                                       ├─ claude_code.rs / opencode.rs (coding assistants)
                                                                       ├─ extend.rs   (installing the tools, their MCP servers)
                                                                       ├─ mcp.rs      (`gitpilot mcp`: GitPilot as a read-only MCP server)
@@ -397,6 +398,11 @@ Key decisions:
   comes from `agents.rs` (process list: name or package marker, cwd inside the repository, one per agent and
   folder) -- evidence of who is *running there*, never of who wrote which byte, and worded that way
   (`agentFor`: closest folder wins). Only names/pids/start times/folders cross IPC, never a command line.
+- Which model is writing (0.8.7, `claude_sessions.rs`): the process list sees one `claude` however many subagents
+  it runs, so Claude Code's own transcripts are read (`~/.claude/projects/<key>/…`, subagents under
+  `<session>/subagents/`). A change is credited to the writer whose Write/Edit named that file within two minutes
+  (`whoFor`), else to the process list as before. Only the model, the subagent's description/type and repo-relative
+  paths cross IPC -- never a prompt, a reply or file content. A subagent's badge is its model's initial.
 - Antigravity 2's "Antigravity" is the agent hub, not an editor: `editors::is_agent_hub` (an `app.asar` without
   `resources/app/product.json`) keeps it out of editor detection; the IDE is "Antigravity IDE".
 - Test collection is limited to `src/**` and `remote/src/**` in `vite.config.ts`: a git worktree under `.claude/`

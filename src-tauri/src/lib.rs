@@ -3,6 +3,7 @@
 pub mod agents;
 pub mod ai;
 pub mod claude_code;
+pub mod claude_sessions;
 pub mod cli;
 mod commands;
 pub mod db;
@@ -162,6 +163,7 @@ pub fn run() {
             commands::tools::editor_open,
             commands::tools::file_open_default,
             commands::tools::agents_running,
+            commands::tools::agent_writers,
             commands::tools::terminal_open,
             commands::tools::conflict_mergetool,
             commands::history::backup_list,

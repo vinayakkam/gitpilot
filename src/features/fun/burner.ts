@@ -65,3 +65,69 @@ export function ago(ms: number): string {
   if (s < 60) return `${s} s ago`;
   return `${Math.round(s / 60)} min ago`;
 }
+
+/** One burst of writing the Live view saw: who, which file, how much. */
+export type BurnEvent = { at: number; path: string; agent: string; model?: string | null; adds: number; dels: number; tokens: number };
+
+/** Events kept for the activity list and the rate, newest first. */
+export const MAX_EVENTS = 80;
+
+/** Tokens burned in the last `windowMs`: the rate shown as "per minute". */
+export function burnRate(events: BurnEvent[], now: number, windowMs = 60_000): number {
+  let n = 0;
+  for (const e of events) if (now - e.at < windowMs && e.at <= now) n += e.tokens;
+  return n;
+}
+
+/**
+ * Tokens per bucket over the last `buckets × bucketMs`, oldest first: the sparkline. An event in
+ * the future (a clock that stepped back) counts in the newest bucket rather than vanishing.
+ */
+export function burnSeries(events: BurnEvent[], now: number, buckets = 30, bucketMs = 10_000): number[] {
+  const out = new Array<number>(buckets).fill(0);
+  for (const e of events) {
+    const back = Math.max(0, Math.floor((now - e.at) / bucketMs));
+    if (back < buckets) out[buckets - 1 - back]! += e.tokens;
+  }
+  return out;
+}
+
+/** Tokens per writer, biggest first. */
+export function tallyByAgent(events: BurnEvent[]): { agent: string; tokens: number; lines: number }[] {
+  const m = new Map<string, { tokens: number; lines: number }>();
+  for (const e of events) {
+    const had = m.get(e.agent) ?? { tokens: 0, lines: 0 };
+    m.set(e.agent, { tokens: had.tokens + e.tokens, lines: had.lines + e.adds + e.dels });
+  }
+  return [...m.entries()].map(([agent, v]) => ({ agent, ...v })).sort((a, b) => b.tokens - a.tokens);
+}
+
+/** How big the flame is: 0 cold, 1 warm, 2 burning, 3 on fire. Tokens per minute. */
+export function flameLevel(rate: number): 0 | 1 | 2 | 3 {
+  if (rate <= 0) return 0;
+  if (rate < 200) return 1;
+  if (rate < 1500) return 2;
+  return 3;
+}
+
+/** "950", "1.2k", "34k", "1.5M". */
+export function compact(n: number): string {
+  if (n < 1000) return String(n);
+  if (n < 10_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+  if (n < 1_000_000) return `${Math.round(n / 1000)}k`;
+  return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+}
+
+/**
+ * A model id as people say it: `claude-haiku-5-5` → "Haiku 5.5", `claude-3-5-sonnet-20241022` →
+ * "Sonnet 3.5". Anything else is shown as it is.
+ */
+export function modelLabel(id: string | null | undefined): string | null {
+  if (!id) return null;
+  const parts = id.replace(/^claude-/, "").split("-").filter((p) => !/^\d{8}$/.test(p));
+  const family = parts.find((p) => /^[a-z]+$/i.test(p));
+  const version = parts.filter((p) => /^\d+$/.test(p)).join(".");
+  if (!family) return id;
+  const name = family[0]!.toUpperCase() + family.slice(1);
+  return version ? `${name} ${version}` : name;
+}

@@ -7,6 +7,7 @@ import { ErrorNotice } from "@/components/ui/Misc";
 import { api } from "@/lib/api";
 import { toAppError } from "@/lib/errors";
 import { useStore } from "@/store/AppStore";
+import { useFunGate } from "@/features/fun/FunGate";
 
 /** Mirrors the backend's rules for quick feedback; the backend still validates with git check-ref-format. */
 export function branchNameProblem(name: string): string | null {
@@ -25,6 +26,7 @@ export function NewBranchDialog({ open, onClose, startPoint }: { open: boolean; 
   const [checkout, setCheckout] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
+  const { gate, element: funGate } = useFunGate();
 
   useEffect(() => {
     if (open) {
@@ -38,58 +40,69 @@ export function NewBranchDialog({ open, onClose, startPoint }: { open: boolean; 
   const from = startPoint ?? status?.branch.head ?? "HEAD";
   const unborn = status?.branch.unborn;
 
-  const submit = async () => {
-    if (!activeRepo || !name.trim() || problem) return;
+  const create = async (repoId: number, branch: string) => {
     setBusy(true);
     setError(null);
     try {
-      await run("Create branch", () => api.branchCreate(activeRepo.id, name.trim(), startPoint ?? null, checkout), {
+      await run("Create branch", () => api.branchCreate(repoId, branch, startPoint ?? null, checkout), {
         rethrow: true,
         quiet: true,
-        success: checkout ? `Created and switched to ${name.trim()}` : `Created ${name.trim()}`,
+        success: checkout ? `Created and switched to ${branch}` : `Created ${branch}`,
       });
       onClose();
+      return true;
     } catch (e) {
       setError(toAppError(e));
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
+  const submit = () => {
+    if (!activeRepo || !name.trim() || problem) return;
+    const repoId = activeRepo.id;
+    const branch = name.trim();
+    gate("branch", () => create(repoId, branch), { label: branch });
+  };
+
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      busy={busy}
-      title="New branch"
-      description={
-        unborn ? "This repository has no commits yet. Make a first commit before creating branches." : (
+    <>
+      {funGate}
+      <Dialog
+        open={open}
+        onClose={onClose}
+        busy={busy}
+        title="New branch"
+        description={
+          unborn ? "This repository has no commits yet. Make a first commit before creating branches." : (
+            <>
+              Starts from <code className="font-mono text-text">{from}</code>. Uncommitted changes stay in your working tree.
+            </>
+          )
+        }
+        onSubmit={submit}
+        footer={
           <>
-            Starts from <code className="font-mono text-text">{from}</code>. Uncommitted changes stay in your working tree.
+            <Button onClick={onClose} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={busy} disabled={!name.trim() || !!problem || unborn}>
+              Create branch
+            </Button>
           </>
-        )
-      }
-      onSubmit={submit}
-      footer={
-        <>
-          <Button onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" loading={busy} disabled={!name.trim() || !!problem || unborn}>
-            Create branch
-          </Button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-3">
-        <Field label="Branch name" error={problem}>
-          {(p) => (
-            <Input {...p} autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="feature/short-description" className="font-mono text-sm" />
-          )}
-        </Field>
-        <Checkbox checked={checkout} onChange={setCheckout} label="Switch to the new branch" />
-        {error && <ErrorNotice error={error} />}
-      </div>
-    </Dialog>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <Field label="Branch name" error={problem}>
+            {(p) => (
+              <Input {...p} autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="feature/short-description" className="font-mono text-sm" />
+            )}
+          </Field>
+          <Checkbox checked={checkout} onChange={setCheckout} label="Switch to the new branch" />
+          {error && <ErrorNotice error={error} />}
+        </div>
+      </Dialog>
+    </>
   );
 }

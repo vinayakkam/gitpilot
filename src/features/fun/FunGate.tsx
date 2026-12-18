@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { useStore } from "@/store/AppStore";
 
-export type FunKind = "pull" | "push" | "fetch" | "commit";
+export type FunKind = "pull" | "push" | "fetch" | "commit" | "branch" | "tag" | "stash";
 
 /** What the scene can show about the real operation: commits to move, the commit summary. */
 export interface FunInfo {
@@ -266,6 +266,106 @@ export function rollBack(from: number, e: number): number {
 
 const PUSH_FROM: [number, number] = [74, 190];
 const PUSH_TO: [number, number] = [316, 79];
+
+/** The exit road: a curve off the highway, `k` 0…1 (beyond 1 it carries on off the map). */
+const EXIT: [number, number][] = [
+  [50, 164],
+  [190, 164],
+  [250, 146],
+  [318, 40],
+];
+export function exitAt(k: number): [number, number] {
+  const [a, b, c, d] = EXIT as [[number, number], [number, number], [number, number], [number, number]];
+  const u = 1 - k;
+  const w = [u * u * u, 3 * u * u * k, 3 * u * k * k, k * k * k];
+  return [w[0]! * a[0] + w[1]! * b[0] + w[2]! * c[0] + w[3]! * d[0], w[0]! * a[1] + w[1]! * b[1] + w[2]! * c[1] + w[3]! * d[1]];
+}
+/** Which way the road points at `k`, in degrees. */
+export function exitAngle(k: number): number {
+  const [x0, y0] = exitAt(k - 0.01);
+  const [x1, y1] = exitAt(k + 0.01);
+  return (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI;
+}
+/** How far up the exit the car is: the drag, then off the map on success, back on failure. */
+function carAlong({ p, won, lost }: Frame): number {
+  if (won != null) return 1 + clamp(won / 0.9) ** 2 * 0.5;
+  if (lost != null) return lerp(p, 0.25, 1 - (1 - clamp(lost / 0.8)) ** 2);
+  return p;
+}
+
+/** A car seen from above, pointing along +x. */
+function Car({ x, y, angle, colour, lights = false }: { x: number; y: number; angle: number; colour: string; lights?: boolean }) {
+  return (
+    <g transform={`translate(${x} ${y}) rotate(${angle})`}>
+      <rect x="-15" y="-9" width="32" height="20" rx="5" fill={shade} />
+      {[-9, 9].map((wx) =>
+        [-9, 9].map((wy) => <rect key={`${wx}${wy}`} x={wx - 4} y={wy - 2} width="8" height="4" rx="1.5" fill="var(--fun-ink)" />),
+      )}
+      <rect x="-16" y="-9" width="32" height="18" rx="5" fill={colour} />
+      <rect x="-16" y="-9" width="32" height="5" rx="2.5" fill={shine} />
+      <rect x="2" y="-6.5" width="7" height="13" rx="2" fill="var(--fun-sky)" opacity="0.9" />
+      <rect x="-11" y="-6" width="5" height="12" rx="1.5" fill="var(--fun-sky)" opacity="0.7" />
+      {lights && (
+        <g fill="var(--fun-sun)">
+          <circle cx="16" cy="-5.5" r="1.8" />
+          <circle cx="16" cy="5.5" r="1.8" />
+          <path d="M17 -7 L30 -12 L30 1 Z M17 7 L30 12 L30 -1 Z" opacity="0.25" />
+        </g>
+      )}
+    </g>
+  );
+}
+
+/** A flag `w` wide and `h` high, its hoist at (0,0), rippling in the wind. */
+export function flagPath(w: number, h: number, t: number, amp: number): string {
+  const xs = Array.from({ length: 7 }, (_, i) => (i / 6) * w);
+  const wave = (x: number) => Math.sin(t * 6 - x / 12) * amp * (x / w);
+  const top = xs.map((x) => `L${x.toFixed(1)} ${wave(x).toFixed(1)}`).join(" ");
+  const bottom = [...xs].reverse().map((x) => `L${x.toFixed(1)} ${(h + wave(x)).toFixed(1)}`).join(" ");
+  return `M0 0 ${top} ${bottom} Z`;
+}
+
+/** The stash box goes up the ramp for most of the way, then slides along the shelf. */
+const RAMP_END = 0.82;
+export function stashAt(p: number): [number, number] {
+  if (p <= RAMP_END) {
+    const k = p / RAMP_END;
+    return [lerp(100, 262, k), lerp(181, 112, k)];
+  }
+  return [lerp(262, 300, (p - RAMP_END) / (1 - RAMP_END)), 112];
+}
+const stashAngle = (p: number) => (p < RAMP_END ? -23 : -23 * (1 - clamp((p - RAMP_END) / 0.08)));
+
+/** Counts worth a bigger party: 10, 25, 50, 100, 250, 500, then every thousand. */
+export function isMilestone(n: number): boolean {
+  return [10, 25, 50, 100, 250, 500].includes(n) || (n >= 1000 && n % 1000 === 0);
+}
+
+/** A milestone's fireworks: rockets that rise and burst over the whole scene. */
+function Fireworks({ e }: { e: number }) {
+  const rockets: [number, number, number][] = [
+    [80, 54, 0],
+    [200, 36, 0.3],
+    [320, 58, 0.6],
+    [140, 80, 0.9],
+    [270, 70, 1.15],
+  ];
+  return (
+    <g>
+      {rockets.map(([x, y, at], i) => {
+        const k = e - at;
+        if (k < 0) return null;
+        const rise = clamp(k / 0.35);
+        return (
+          <g key={i}>
+            {rise < 1 && <line x1={x} y1={240 - (240 - y) * rise} x2={x} y2={252 - (240 - y) * rise} stroke="var(--fun-sun)" strokeWidth="2" strokeLinecap="round" />}
+            {rise >= 1 && <Burst x={x} y={y} e={k - 0.35} n={26} colors={i % 2 ? COLORS : ["var(--fun-sun)", "var(--accent)", "var(--success)"]} />}
+          </g>
+        );
+      })}
+    </g>
+  );
+}
 
 const SCENES: Record<FunKind, Scene> = {
   pull: {
@@ -675,15 +775,305 @@ const SCENES: Record<FunKind, Scene> = {
       );
     },
   },
+  branch: {
+    title: "Take the exit",
+    hint: "Steer the car off the highway onto the new road: your branch.",
+    skip: "Just create it",
+    retry: "The car drifted back onto the highway. Steer it all the way up the exit.",
+    working: "Paving the new road…",
+    failed: "The car spun out: the branch wasn't created. The error message says why.",
+    done: (info) => (info.label ? `Off onto ${info.label}!` : "Off onto your new branch!"),
+    from: [50, 164],
+    to: [318, 40],
+    pos: (f) => exitAt(carAlong(f)),
+    draw: ({ p, t, end, won, lost, info }) => {
+      const label = (info.label ?? "").trim() || "new-branch";
+      const sign = label.length > 16 ? `${label.slice(0, 15)}…` : label;
+      // The new road is paved up to the car; the rest is still marked out.
+      const paved = lost != null ? lerp(p, 0, clamp(lost / 0.8)) : won != null ? 1 : p;
+      const along = (from: number, to: number, n = 24) =>
+        Array.from({ length: n + 1 }, (_, i) => exitAt(lerp(from, to, i / n)))
+          .map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`)
+          .join(" ");
+      const glow = won != null ? 0.5 + 0.5 * Math.sin(won * 14) : 0;
+      return (
+        <>
+          <rect width="400" height="240" fill="var(--fun-ground)" />
+          <rect width="400" height="240" fill={shine} opacity="0.25" />
+          {/* Trees on the verge. */}
+          {[
+            [30, 40],
+            [90, 70],
+            [150, 34],
+            [370, 150],
+            [350, 104],
+          ].map(([x, y]) => (
+            <g key={`${x}`}>
+              <ellipse cx={x! + 4} cy={y! + 12} rx="12" ry="4" fill={shade} />
+              <circle cx={x} cy={y} r="13" fill="var(--fun-hill)" />
+              <circle cx={x! - 4} cy={y! - 4} r="5" fill={shine} />
+            </g>
+          ))}
+          {/* The highway: main, carrying on. */}
+          <rect x="0" y="150" width="400" height="58" fill="var(--fun-pants)" />
+          <rect x="0" y="150" width="400" height="3" fill="var(--fun-cloud)" opacity="0.8" />
+          <rect x="0" y="205" width="400" height="3" fill="var(--fun-cloud)" opacity="0.8" />
+          {Array.from({ length: 12 }, (_, i) => (
+            <rect key={i} x={(((i * 40 - t * 60) % 480) + 480) % 480 - 40} y="178" width="22" height="2.5" fill="var(--fun-cloud)" opacity="0.8" />
+          ))}
+          <text x="14" y="226" fontSize="10" fontWeight="700" fill="var(--fun-cloud)" opacity="0.9">
+            main
+          </text>
+          {/* Traffic that stays on main. */}
+          {[0, 1].map((i) => {
+            const x = ((t * (70 + i * 25) + i * 230) % 520) - 60;
+            return <Car key={i} x={x} y={193} angle={0} colour={i ? "var(--renamed)" : "var(--modified)"} />;
+          })}
+          {/* The exit: marked out, then paved behind the car. */}
+          <path d={along(0.42, 1.12)} fill="none" stroke="var(--fun-wood)" strokeWidth="30" opacity="0.45" />
+          <path d={along(0.42, 1.12)} fill="none" stroke="var(--fun-wood-dark)" strokeWidth="1.5" strokeDasharray="3 6" opacity="0.6" />
+          {paved > 0.3 && <path d={along(0.3, Math.min(1.12, paved + 0.04))} fill="none" stroke="var(--fun-pants)" strokeWidth="30" />}
+          {paved > 0.45 && <path d={along(0.45, Math.min(1.12, paved))} fill="none" stroke="var(--fun-cloud)" strokeWidth="2.5" opacity="0.85" />}
+          {/* Cones where the paving stops. */}
+          {paved < 1 &&
+            [-1, 1].map((s, i) => {
+              const [cx, cy] = exitAt(Math.min(1.1, Math.max(0.5, paved + 0.07)));
+              const fly = lost != null ? clamp((lost - 0.2) / 0.6) : 0;
+              const x = cx + s * 14 + fly * s * 50;
+              const y = cy + s * 4 - Math.sin(fly * Math.PI) * 30 + fly * 20;
+              return (
+                <g key={i} transform={`translate(${x} ${y}) rotate(${fly * 300 * s})`}>
+                  <path d="M-5 4 L0 -9 L5 4 Z" fill="var(--conflict)" />
+                  <rect x="-3" y="-3" width="6" height="2" fill="var(--fun-cloud)" />
+                  <rect x="-6" y="3" width="12" height="2.5" rx="1" fill="var(--conflict)" />
+                </g>
+              );
+            })}
+          {/* The exit sign, with the branch's name. */}
+          <g transform="translate(150 96)">
+            <rect x="-2" y="0" width="4" height="58" fill="var(--surface-3)" />
+            <rect x={-(sign.length * 3.6 + 26)} y="-30" width={sign.length * 7.2 + 52} height="30" rx="4" fill="var(--success)" stroke="var(--fun-cloud)" strokeWidth="1.5" />
+            {glow > 0 && <rect x={-(sign.length * 3.6 + 30)} y="-34" width={sign.length * 7.2 + 60} height="38" rx="6" fill="none" stroke="var(--fun-sun)" strokeWidth="3" opacity={glow} />}
+            <text x={sign.length * 3.6 + 12} y="-10" textAnchor="middle" fontSize="13" fontWeight="800" fill="var(--on-accent)">
+              ↗
+            </text>
+            <text x="-6" y="-10.5" textAnchor="middle" fontSize="11" fontWeight="700" fontFamily="var(--font-mono)" fill="var(--on-accent)">
+              {sign}
+            </text>
+          </g>
+          {end != null && won == null && lost == null && <Dust x={exitAt(1)[0] - 20} y={exitAt(1)[1] + 18} e={(end * 1.5) % 0.8} />}
+          {won != null && <Burst x={150} y={76} e={won} n={18} />}
+          {lost != null && lost > 0.25 && <Bubble x={150} y={110} text="Skrrrt!" tone="var(--danger)" />}
+          {lost != null && (
+            <path d={`M${exitAt(0.95)[0]} ${exitAt(0.95)[1]} Q${exitAt(0.6)[0] + 30} ${exitAt(0.6)[1] + 20} ${exitAt(0.4)[0]} ${exitAt(0.4)[1]}`} fill="none" stroke="var(--fun-ink)" strokeWidth="3" opacity={0.35 * clamp(lost / 0.4)} strokeDasharray="2 3" />
+          )}
+        </>
+      );
+    },
+    handle: (f) => {
+      const k = carAlong(f);
+      const spin = f.lost != null ? clamp(f.lost / 0.8) * 540 : 0;
+      return <Car x={0} y={0} angle={exitAngle(k) + spin} colour="var(--accent)" lights={f.dragging || (f.end != null && f.lost == null)} />;
+    },
+  },
+  tag: {
+    title: "Raise the flag",
+    hint: "Drag the flag up the pole to mark this version.",
+    skip: "Just tag it",
+    retry: "The flag slid back down. Raise it all the way to the top.",
+    working: "Hoisting…",
+    failed: "The rope slipped: the tag wasn't created. The error message says why.",
+    done: (info) => (info.label ? `${info.label} is flying high!` : "Tagged! This version is marked."),
+    from: [220, 184],
+    to: [220, 46],
+    pos: ({ lost }) => {
+      if (lost == null) return null;
+      // Flutters back down the pole, side to side, and lands in a heap.
+      const y = Math.min(184, 46 + drop(lost, 150));
+      return [220 + Math.sin(lost * 6) * 14 * clamp(lost * 2) * (y < 184 ? 1 : 0), y];
+    },
+    draw: ({ p, t, won, lost }) => {
+      const cheer = won != null;
+      const bob = cheer ? Math.abs(Math.sin(won * 9)) * 6 : 0;
+      const hands: [[number, number], [number, number]] = cheer
+        ? [
+            [-14, -66 - bob],
+            [14, -66 - bob],
+          ]
+        : lost != null
+          ? [
+              [-7, -54],
+              [7, -54],
+            ]
+          : [
+              [-12, -24],
+              [16, -40 - p * 10],
+            ];
+      return (
+        <>
+          <Backdrop t={t} />
+          <rect x="0" y="206" width="400" height="34" fill="var(--fun-ground)" />
+          <rect x="0" y="206" width="400" height="3" fill={shine} />
+          {/* Fireworks for a release. */}
+          {won != null && (
+            <>
+              <Burst x={310} y={70} e={won} n={20} />
+              <Burst x={90} y={60} e={won - 0.25} n={16} />
+              <Burst x={350} y={120} e={won - 0.5} n={14} />
+            </>
+          )}
+          {/* The pole and its rope. */}
+          <rect x="210" y="200" width="20" height="8" rx="2" fill="var(--surface-3)" />
+          <rect x="214" y="36" width="6" height="170" rx="2" fill="var(--surface-3)" />
+          <rect x="214" y="36" width="2" height="170" fill={shine} />
+          <circle cx="217" cy="32" r="6" fill="var(--fun-sun)" />
+          <line x1="223" y1="38" x2="223" y2="190" stroke={ink} strokeWidth="1" opacity="0.6" />
+          <rect x="222" y="168" width="6" height="3" rx="1" fill={ink} />
+          <Person x={186} y={206} hands={hands} lean={cheer ? 0 : lost != null ? -4 : 4} />
+          {lost != null && lost > 0.2 && <Bubble x={170} y={130} text="Whoops" tone="var(--danger)" />}
+          {cheer && won > 0.3 && <Bubble x={160} y={128} text="Ship it!" tone="var(--success)" />}
+        </>
+      );
+    },
+    handle: ({ t, dragging, won, lost, info }) => {
+      const label = (info.label ?? "").trim() || "v1.0.0";
+      const text = label.length > 14 ? `${label.slice(0, 13)}…` : label;
+      const w = Math.max(56, text.length * 7.4 + 22);
+      const wind = won != null ? 5 : dragging ? 3.5 : 2;
+      const heap = lost != null && lost > Math.sqrt((2 * 138) / 150);
+      if (heap)
+        return (
+          <g transform="translate(6 18)">
+            <path d={`M0 0 Q${w * 0.3} -10 ${w * 0.6} -2 Q${w * 0.8} 4 ${w * 0.55} 6 L0 6 Z`} fill="var(--accent)" opacity="0.85" />
+          </g>
+        );
+      return (
+        <g transform={lost != null ? `rotate(${Math.sin(lost * 8) * 18})` : undefined}>
+          <path d={flagPath(w, 30, t, wind)} fill="var(--accent)" />
+          <path d={flagPath(w, 30, t, wind)} fill="none" stroke={shade} />
+          <rect x="3" y="0" width="5" height="30" fill={shine} opacity="0.6" />
+          <text x={w / 2 + 3} y={19 + Math.sin(t * 6 - w / 24) * wind * 0.5} textAnchor="middle" fontSize="11" fontWeight="800" fontFamily="var(--font-mono)" fill="var(--on-accent)">
+            {text}
+          </text>
+        </g>
+      );
+    },
+  },
+  stash: {
+    title: "Pack your changes away",
+    hint: "Slide the box up the ramp onto the shelf to keep these changes for later.",
+    skip: "Just stash",
+    retry: "The box slid back down. Push it all the way onto the shelf.",
+    working: "Putting it away…",
+    failed: "The box tipped over: nothing was stashed. The error message says why.",
+    done: (info) => (info.count ? `Packed away ${plural(info.count, "file")}. They're safe on the shelf.` : "Packed away. They're safe on the shelf."),
+    from: [100, 181],
+    to: [300, 112],
+    pos: ({ p, lost }) => {
+      if (lost != null) {
+        const back = clamp(lost / 0.7);
+        return stashAt(1 - back * back);
+      }
+      return stashAt(p);
+    },
+    draw: ({ t, end, won, lost, info }) => {
+      const n = shown(info, 6);
+      const tipped = lost != null && lost > 0.7 ? lost - 0.7 : null;
+      return (
+        <>
+          {/* A storeroom: wall, floor, a shelf of earlier stashes. */}
+          <rect width="400" height="240" fill="var(--fun-sky)" />
+          <rect x="0" y="0" width="400" height="12" fill="var(--fun-hill-far)" />
+          <rect x="24" y="30" width="74" height="54" rx="3" fill="var(--fun-hill-far)" />
+          <Cloud t={t} y={60} offset={40} speed={3} size={0.5} />
+          <rect x="0" y="206" width="400" height="34" fill="var(--fun-wood)" />
+          <rect x="0" y="206" width="400" height="3" fill={shine} />
+          <rect x="250" y="112" width="150" height="8" fill="var(--fun-wood-dark)" />
+          <rect x="250" y="112" width="150" height="2" fill={shine} />
+          <path d="M262 120 L262 138 L282 120 Z" fill="var(--fun-wood-dark)" />
+          <path d="M378 120 L378 138 L358 120 Z" fill="var(--fun-wood-dark)" />
+          {[0, 1].map((i) => (
+            <g key={i} transform={`translate(376 ${112 - i * 30})`}>
+              <rect x="-22" y="-30" width="44" height="30" rx="2" fill="var(--fun-wood)" opacity={0.75} />
+              <rect x="-22" y="-30" width="44" height="5" fill="var(--fun-wood-dark)" opacity={0.6} />
+              <text y="-10" textAnchor="middle" fontSize="8" fontFamily="var(--font-mono)" fill="var(--fun-ink)" opacity="0.7">
+                {`stash@{${i + 1}}`}
+              </text>
+            </g>
+          ))}
+          {/* The ramp. */}
+          <path d="M40 206 L262 112 L262 118 L52 206 Z" fill="var(--fun-wood-dark)" />
+          <line x1="40" y1="206" x2="262" y2="112" stroke={shine} strokeWidth="2" />
+          {/* Papers flying out when it tips. */}
+          {tipped != null &&
+            Array.from({ length: n + 3 }, (_, i) => {
+              const a = -Math.PI / 2 + (i - (n + 2) / 2) * 0.35;
+              const v = 90 + (i % 3) * 30;
+              const px = 100 + Math.cos(a) * v * tipped + 40;
+              const py = Math.min(204, 176 + Math.sin(a) * v * tipped + 200 * tipped * tipped);
+              return <rect key={i} x={px - 7} y={py - 9} width="14" height="18" rx="1" fill="var(--fun-paper)" stroke="var(--fun-ink)" strokeWidth="0.6" transform={`rotate(${tipped * 300 + i * 50} ${px} ${py})`} />;
+            })}
+          {tipped != null && <Dust x={120} y={206} e={tipped} />}
+          {lost != null && lost > 0.9 && <Bubble x={130} y={130} text="Oh no" tone="var(--danger)" />}
+          {end != null && won == null && lost == null && <Dust x={300} y={112} e={(end % 0.8) * 0.9} />}
+          {won != null && (
+            <>
+              <Dust x={300} y={112} e={won} />
+              {[0, 1, 2].map((i) => {
+                const e = won - i * 0.15;
+                if (e < 0 || e > 1) return null;
+                const sx = 286 + i * 18;
+                const sy = 72 - e * 20;
+                return (
+                  <path key={i} d={`M${sx} ${sy - 6} L${sx + 2} ${sy - 2} L${sx + 6} ${sy} L${sx + 2} ${sy + 2} L${sx} ${sy + 6} L${sx - 2} ${sy + 2} L${sx - 6} ${sy} L${sx - 2} ${sy - 2} Z`} fill="var(--fun-sun)" opacity={1 - e} />
+                );
+              })}
+              {won > 0.3 && <Bubble x={300} y={44} text="Safe!" tone="var(--success)" />}
+            </>
+          )}
+        </>
+      );
+    },
+    handle: ({ p, end, won, lost, info }) => {
+      const n = shown(info, 6);
+      const closed = end != null && lost == null;
+      const tip = lost != null && lost > 0.7 ? clamp((lost - 0.7) / 0.3) * -80 : 0;
+      const angle = lost != null ? stashAngle(1 - clamp(lost / 0.7) ** 2) : stashAngle(p);
+      const flap = closed ? 0 : 1;
+      return (
+        <g transform={`rotate(${angle + tip} ${tip ? -27 : 0} 0)`}>
+          <ellipse cx="0" cy="1" rx="28" ry="2.5" fill={shade} />
+          {/* Papers peeking out until the flaps close. */}
+          {!closed &&
+            Array.from({ length: Math.min(n, 4) }, (_, i) => (
+              <rect key={i} x={-18 + i * 9} y={-50 + (i % 2) * 4} width="12" height="16" rx="1" fill="var(--fun-paper)" stroke="var(--fun-ink)" strokeWidth="0.6" transform={`rotate(${(i - 1.5) * 8} ${-12 + i * 9} -42)`} />
+            ))}
+          <rect x="-27" y="-38" width="54" height="38" rx="2" fill="var(--fun-wood)" />
+          <rect x="-27" y="-38" width="8" height="38" fill={shine} />
+          <path d={`M-27 -38 L${-27 - 10 * flap} ${-38 - 12 * flap} L${-2 - 4 * flap} ${-38 - 12 * flap} L-2 -38 Z`} fill="var(--fun-wood-dark)" />
+          <path d={`M27 -38 L${27 + 10 * flap} ${-38 - 12 * flap} L${2 + 4 * flap} ${-38 - 12 * flap} L2 -38 Z`} fill="var(--fun-wood-dark)" />
+          {closed && <rect x="-4" y="-40" width="8" height="40" fill="var(--fun-sun)" opacity="0.7" />}
+          <rect x="-16" y="-26" width="32" height="14" rx="2" fill="var(--fun-paper)" />
+          <text y="-15.5" textAnchor="middle" fontSize="9" fontWeight="700" fill="var(--fun-ink)">
+            {won != null ? "saved" : plural(n, "file")}
+          </text>
+        </g>
+      );
+    },
+  },
 };
 
 /** Keyboard focus ring around each handle: centre and radius in the handle's coordinates. */
-const RING: Record<FunKind, [number, number, number]> = { pull: [0, 11, 20], push: [-10, -22, 46], fetch: [0, 0, 15], commit: [0, -18, 38] };
+const RING: Record<FunKind, [number, number, number]> = { pull: [0, 11, 20], push: [-10, -22, 46], fetch: [0, 0, 15], commit: [0, -18, 38], branch: [0, 0, 22], tag: [34, 15, 36], stash: [0, -22, 34] };
 
 const DONE = 0.97;
 /** The end pose shows for at least this long before the result plays (ms). */
 const HOLD_MS = 600;
 const WON_MS = 1300;
+/** A milestone keeps the fireworks up a little longer. */
+const MILESTONE_MS = 2600;
+/** What a finished scene counts as, for "your 5th push". */
+const NOUN: Record<FunKind, string> = { pull: "pull", push: "push", fetch: "fetch", commit: "commit", branch: "branch", tag: "tag", stash: "stash" };
 const LOST_MS = 2600;
 const QUICK_MS = 350;
 /** How fast the heavy car can follow the hand, in progress per second. */
@@ -758,7 +1148,7 @@ export function FunGate({ kind, info, action, onClose, onSkip, onCancel }: FunGa
   const [dragging, setDragging] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [endAt, setEndAt] = useState<number | null>(null);
-  const [result, setResult] = useState<{ ok: boolean; at: number } | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; at: number; milestone?: boolean } | null>(null);
   const [thr, setThr] = useState<Throw | null>(null);
   const [spring, setSpring] = useState<{ from: number; at: number } | null>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -787,6 +1177,7 @@ export function FunGate({ kind, info, action, onClose, onSkip, onCancel }: FunGa
   };
 
   const count = info?.count;
+  const label = info?.label;
   const finish = useCallback(() => {
     if (finished.current || !kind) return;
     finished.current = true;
@@ -805,13 +1196,15 @@ export function FunGate({ kind, info, action, onClose, onSkip, onCancel }: FunGa
     }
     const settle = (ok: boolean) => {
       const show = () => {
-        setResult({ ok, at: clock.current });
+        const n = ok ? bumpCount(kind) : null;
+        const milestone = n != null && isMilestone(n);
+        setResult({ ok, at: clock.current, milestone });
         if (ok) {
-          const n = bumpCount(kind);
-          const text = SCENES[kind].done({ count });
-          setMessage(n && n > 1 ? `${text} That's your ${ordinal(n)} ${kind} in fun mode.` : text);
+          const text = SCENES[kind].done({ count, label });
+          if (milestone) setMessage(`${text} That's your ${ordinal(n)} ${NOUN[kind]} in fun mode: a milestone!`);
+          else setMessage(n && n > 1 ? `${text} That's your ${ordinal(n)} ${NOUN[kind]} in fun mode.` : text);
         } else setMessage(SCENES[kind].failed);
-        later(onClose, reduce ? QUICK_MS : ok ? WON_MS : LOST_MS);
+        later(onClose, reduce ? QUICK_MS : ok ? (milestone ? MILESTONE_MS : WON_MS) : LOST_MS);
       };
       const wait = reduce ? 0 : HOLD_MS - (performance.now() - started);
       if (wait > 0) later(show, wait);
@@ -821,7 +1214,7 @@ export function FunGate({ kind, info, action, onClose, onSkip, onCancel }: FunGa
       (v) => settle(v !== false),
       () => settle(false),
     );
-  }, [kind, count, action, onClose, reduce]);
+  }, [kind, count, label, action, onClose, reduce]);
 
   // The car creeps towards the hand at CAR_SPEED; it reaching the top is what counts.
   useEffect(() => {
@@ -944,6 +1337,7 @@ export function FunGate({ kind, info, action, onClose, onSkip, onCancel }: FunGa
         </defs>
         <g clipPath="url(#fun-frame)">
           {scene.draw(frame)}
+          {won != null && result?.milestone && <Fireworks e={won} />}
           <g
             role="slider"
             tabIndex={0}

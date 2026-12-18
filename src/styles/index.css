@@ -248,3 +248,28 @@
     transform: translateX(300%);
   }
 }
+
+/* Token burner: the flame flickers harder the faster tokens burn. */
+@keyframes gp-flicker {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+  25% {
+    transform: scale(1.08, 0.94) rotate(-4deg);
+  }
+  50% {
+    transform: scale(0.94, 1.1) rotate(3deg);
+  }
+  75% {
+    transform: scale(1.05, 0.97) rotate(-2deg);
+  }
+}
+.gp-flicker {
+  animation: gp-flicker 0.9s ease-in-out infinite;
+  transform-origin: 50% 90%;
+}
+.gp-flicker-fast {
+  animation: gp-flicker 0.35s ease-in-out infinite;
+  transform-origin: 50% 90%;
+}

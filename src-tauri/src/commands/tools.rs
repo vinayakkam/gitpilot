@@ -83,6 +83,32 @@ pub async fn agents_running(
         })
 }
 
+/// The Claude Code sessions and subagents writing in this repository, with their models, read
+/// from Claude Code's own transcripts (Files' live view).
+#[tauri::command]
+pub async fn agent_writers(
+    state: State<'_, AppState>,
+    id: i64,
+) -> AppResult<Vec<crate::claude_sessions::AgentWriter>> {
+    let root = state.repo_path(id)?;
+    let Some(claude) = crate::claude_sessions::claude_dir() else {
+        return Ok(Vec::new());
+    };
+    tokio::task::spawn_blocking(move || {
+        crate::claude_sessions::writers_in(
+            &claude,
+            &root,
+            std::time::SystemTime::now(),
+            crate::claude_sessions::ACTIVE_WINDOW,
+        )
+    })
+    .await
+    .map_err(|e| {
+        crate::error::AppError::internal("Couldn't read Claude Code's sessions.")
+            .with_detail(e.to_string())
+    })
+}
+
 /// Opens a terminal window in the repository folder.
 #[tauri::command]
 pub fn terminal_open(state: State<'_, AppState>, id: i64) -> AppResult<()> {

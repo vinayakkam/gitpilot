@@ -17,6 +17,7 @@ import { api } from "@/lib/api";
 import { toAppError } from "@/lib/errors";
 import { plural } from "@/lib/format";
 import { useStore } from "@/store/AppStore";
+import { useFunGate } from "@/features/fun/FunGate";
 import { CommitComposer } from "./CommitComposer";
 import { FileList, keyOf, type FileListActions } from "./FileList";
 import { IgnoreDialog } from "./IgnoreDialog";
@@ -345,38 +346,46 @@ function StashFilesDialog({ files, onClose }: { files: FileEntry[] | null; onClo
       setMessage("");
     }
   }, [files]);
-  const save = async () => {
-    if (!activeRepo || paths.length === 0) return;
+  const { gate, element: funGate } = useFunGate();
+  const stash = async (repoId: number, note: string, list: string[], untracked: boolean) => {
     setBusy(true);
-    const ok = await run("Stash", () => api.stashPaths(activeRepo.id, message, hasUntracked, paths));
+    const ok = await run("Stash", () => api.stashPaths(repoId, note, untracked, list));
     setBusy(false);
-    if (ok !== undefined) {
-      notify({ tone: "success", title: `Stashed ${plural(paths.length, "file")}`, body: "Find it under Branches → Stashes to bring it back." });
-      onClose();
-    }
+    if (ok === undefined) return false;
+    notify({ tone: "success", title: `Stashed ${plural(list.length, "file")}`, body: "Find it under Branches → Stashes to bring it back." });
+    onClose();
+    return true;
+  };
+  const save = () => {
+    if (!activeRepo || paths.length === 0) return;
+    const [repoId, note, list, untracked] = [activeRepo.id, message, paths, hasUntracked] as const;
+    gate("stash", () => stash(repoId, note, list, untracked), { count: list.length });
   };
   return (
-    <Dialog
-      open={files !== null}
-      onClose={onClose}
-      busy={busy}
-      title={`Stash ${plural(paths.length, "file")}`}
-      description="Puts these changes aside and restores the files to their last committed state. Other files aren't touched."
-      onSubmit={save}
-      footer={
-        <>
-          <Button onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={busy}>Stash</Button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-3">
-        <Input aria-label="Stash name" autoFocus placeholder="Name (optional), e.g. half-done login form" value={message} onChange={(e) => setMessage(e.target.value)} />
-        <ul className="selectable max-h-32 overflow-y-auto rounded border border-border bg-surface-2 px-2 py-1 font-mono text-xs">
-          {paths.map((p) => <li key={p} className="truncate">{p}</li>)}
-        </ul>
-        {hasUntracked && <p className="text-sm text-muted">New files are included and will be removed from the folder until you apply the stash.</p>}
-      </div>
-    </Dialog>
+    <>
+      {funGate}
+      <Dialog
+        open={files !== null}
+        onClose={onClose}
+        busy={busy}
+        title={`Stash ${plural(paths.length, "file")}`}
+        description="Puts these changes aside and restores the files to their last committed state. Other files aren't touched."
+        onSubmit={save}
+        footer={
+          <>
+            <Button onClick={onClose} disabled={busy}>Cancel</Button>
+            <Button type="submit" variant="primary" loading={busy}>Stash</Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <Input aria-label="Stash name" autoFocus placeholder="Name (optional), e.g. half-done login form" value={message} onChange={(e) => setMessage(e.target.value)} />
+          <ul className="selectable max-h-32 overflow-y-auto rounded border border-border bg-surface-2 px-2 py-1 font-mono text-xs">
+            {paths.map((p) => <li key={p} className="truncate">{p}</li>)}
+          </ul>
+          {hasUntracked && <p className="text-sm text-muted">New files are included and will be removed from the folder until you apply the stash.</p>}
+        </div>
+      </Dialog>
+    </>
   );
 }

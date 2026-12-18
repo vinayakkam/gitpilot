@@ -47,6 +47,7 @@ import type { CodingTool } from "@/bindings/CodingTool";
 import type { ExtendStatus } from "@/bindings/ExtendStatus";
 import type { InstallMethod } from "@/bindings/InstallMethod";
 import type { RunningAgent } from "@/bindings/RunningAgent";
+import type { AgentWriter } from "@/bindings/AgentWriter";
 import type { InstallReport } from "@/bindings/InstallReport";
 import type { NewMcpServer } from "@/bindings/NewMcpServer";
 import type { PlanStep } from "@/bindings/PlanStep";
@@ -198,6 +199,7 @@ export const api = {
   fileOpenDefault: (id: number, path: string) => invoke<void>("file_open_default", { id, path }),
   /** Coding agents (Claude Code, OpenCode, Codex…) whose working folder is in this repository. Names only. */
   agentsRunning: (id: number) => invoke<RunningAgent[]>("agents_running", { id }),
+  agentWriters: (id: number) => invoke<AgentWriter[]>("agent_writers", { id }),
   terminalOpen: (id: number) => invoke<void>("terminal_open", { id }),
   conflictMergetool: (id: number, path: string) => invoke<void>("conflict_mergetool", { id, path }),
   backupRestore: (id: number, name: string) => invoke<void>("backup_restore", { id, name, confirmed: true }),
