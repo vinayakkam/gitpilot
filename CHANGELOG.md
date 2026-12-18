@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.8.7 — 2026-12-18
+
+More fun mode, and a token burner that knows which model is writing.
+
+### Token burner: who is writing, and with which model
+- **Claude Code sessions and their subagents are named, with their model.** Files' Live tab reads
+  Claude Code's own session records, so two subagents working at once show as two writers
+  ("Writes the web page · Sonnet 5.5", "Writes the Python files · Haiku 5.5") under the session
+  that started them, each with its own colour and badge.
+- **Each change is credited to whoever wrote that file**: the session or subagent whose own write
+  named it in the last two minutes. Before, GitPilot could only say which agent was running in the
+  folder. Nothing from the conversation is read into GitPilot: no prompts, no replies, no file
+  contents, only the model, the subagent's short description and the files it wrote.
+- **One file at a time, all the way through.** Live types each changed file out to its last line,
+  following the cursor down the file, before it moves on. Files that changed meanwhile wait their
+  turn, marked "next", and playback speeds up when several are waiting. Before, it stopped
+  halfway once the file was a few seconds old and jumped to whichever file changed last.
+- **You can scroll while it types.** The code pane follows the cursor down the file. Scroll it
+  yourself and it stays where you put it, with a Follow the cursor button to pick the agent up
+  again. The panel also stays inside the window now; before, a long file ran off the bottom edge.
+- **Late records still count.** Claude Code sometimes records a write a moment after the file
+  changes. GitPilot looks again shortly afterwards and moves that change, and its tokens, from
+  "You" to the subagent that wrote it.
+- **Burn rate**: tokens a minute, and a sparkline of the last five minutes. The flame grows and
+  flickers faster as the rate climbs.
+- **Tokens per agent** on each agent's chip, and yours on a chip of your own.
+- **Activity**: a running list of who wrote how many lines into which file, and when. Click one to
+  open that file.
+- **Pause and Reset.** Pause stops counting; what changes while paused is not counted when you
+  resume. Reset starts again from zero.
+
+### Fun mode: three new scenes
+- **New branch: take the exit.** Steer a car off the highway onto a new road, paved behind you,
+  under a sign with your branch's name. Main's traffic keeps going. If it fails, the car spins out
+  and knocks over the cones.
+- **Create tag: raise the flag** with the tag's name up a flagpole, with fireworks. If it fails,
+  the flag flutters back down.
+- **Stash files: pack the box** and slide it up a ramp onto the shelf beside your other stashes.
+  If it fails, the box tips and the papers fly out.
+- **Milestones**: your 10th, 25th, 50th, 100th… of anything ends with fireworks over the whole
+  scene.
+
 ## 0.8.6 — 2026-12-17
 
 Coding agents, set up and watched from GitPilot: installing them without Node.js on Linux, adding

@@ -4,7 +4,10 @@
 
 - **Phase:** 6 — reliability and refinement (implemented on Linux and Windows; Windows verified by the user)
 - **Overall:** core Git workflow, branches, remotes, sync, AI provider integration, Claude Code integration and settings are implemented and verified on Linux against real repositories. Linux packages (deb, AppImage) build and launch.
-- **Current working area:** 0.8.6 as a full release (session 21, branch `release/0.8.6`, uncommitted): direct Linux
+- **Current working area:** 0.8.7 released (session 22, branch `release/0.8.7`, tag `v0.8.7`; PR left for the user to merge): fun mode scenes for branch
+  (highway exit), tag (flag) and stash (box on a shelf) plus milestone fireworks; token burner with burn rate,
+  sparkline, per-agent tallies, activity, pause/reset, and Claude Code sessions/subagents named with their model
+  from Claude Code's transcripts (`claude_sessions.rs`). Before that: 0.8.6 as a full release (session 21, branch `release/0.8.6`, uncommitted): direct Linux
   installs, the MCP installer reworked, a live per-file token burner, Files' Changed view, documents in their own app,
   Antigravity IDE. Before that: 0.8.6 (session 20, branch `release/0.8.6`). The MCP server's bugs (Known issues #24) are
   fixed and go out as the pre-release `v0.8.6-1`; the simpler, beginner-friendly installer page (plan.md → 0.8.6) is
@@ -101,6 +104,45 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
 - [~] Documentation and release preparation (README, CLAUDE.md, INSTALL.md, CHANGELOG, this file; CI builds installers and releases on tags; update packages are signed, installers are not — no code-signing certificate)
 
 ## Work log
+
+### Session 22 — 2026-12-18 (0.8.7, branch `release/0.8.7`, released as `v0.8.7`)
+
+- User: start 0.8.7 — more fun-mode animations and a better token burner; GIFs of the animations in Downloads; the
+  burner must show which model is writing, e.g. two Claude subagents, tested in the `test` repo with a video. The
+  first branch scene (a growing tree) "looked weird"; replaced by a car taking a highway exit, at the user's request.
+- Fun mode (`FunGate.tsx`): `branch` (exit road paved behind the car, `exitAt`/`exitAngle`/`carAlong`), `tag`
+  (`flagPath`), `stash` (`stashAt`, ramp then shelf), `isMilestone` + `Fireworks`, `NOUN` per kind. Gated in
+  NewBranchDialog, TagDialog and StashFilesDialog; each passes its own async action to `gate`, so the form closes
+  on success and keeps its error on failure while the scene plays on top.
+- Token burner: `burner.ts` (`BurnEvent`, `burnRate`, `burnSeries`, `tallyByAgent`, `flameLevel`, `compact`,
+  `modelLabel`); `useLiveWatch` (events, pause with a silent re-baseline on resume, reset, writers re-read whenever a
+  change is seen, `whoFor`); `LivePanel` (sparkline, flame levels via `gp-flicker`, agent/session/subagent chips,
+  Activity).
+- `claude_sessions.rs` (new) + `agent_writers` command: `~/.claude/projects/<key>/<session>.jsonl` and
+  `<session>/subagents/agent-<id>.jsonl` + `.meta.json` (key = path with non-alphanumerics as `-`;
+  `$CLAUDE_CONFIG_DIR` honoured). Last 768 KiB of transcripts changed in the last 15 min; Write/Edit/MultiEdit/
+  NotebookEdit `file_path` inside the repo, last `message.model` (not `<synthetic>`). Only model, description, type
+  and relative paths cross IPC (unit test checks no prompt/content leaks).
+- **Run for real** (Linux, CachyOS/KDE Wayland): a headless `claude -p` in `/home/kvk/test` started two subagents
+  (Haiku, Sonnet), each writing three files one at a time. The debug build, run in a nested headless KWin with a
+  rootful Xwayland (isolated XDG dirs, a copy of the user's settings), showed both subagents with their models and
+  credited every file correctly; recorded with ffmpeg x11grab (`~/Downloads/gitpilot-0.8.7-token-burner-subagents.mp4`).
+  Fun-mode GIFs rendered from the real component in headless Chromium on a fake clock
+  (`~/Downloads/gitpilot-0.8.7-fun-mode/`).
+- User: the playback stopped halfway through a file and jumped between files. Cause: `LiveLines` only showed while
+  the file was hot (4 s) and never scrolled; following picked the latest change. Fix: `explorer/playback.ts`
+  (`enqueue`/`advance`/`speedFor`) plays one file at a time to its end (`onDone` after a hold), queued files show
+  "next", the code pane (`[data-live-scroll]`, not the page) follows the caret. Re-run for real and re-recorded.
+- This machine had no Rust; rustup was installed to `~/.cargo` (not on PATH: use `export PATH=$HOME/.cargo/bin:$PATH`).
+- User: couldn't scroll, and the cursor left the window's edge. Cause: the grid row was sized to the code's height
+  (`auto` track), so the "scrolling" pane was as tall as the file and the panel overflowed the window. Fix:
+  `grid-rows-[minmax(0,1fr)]`, `min-h-0` down the chain, the agent chips capped with their own scroll; scrolling by
+  hand (wheel, scrollbar, keys) stops following until Follow the cursor or the next file. Late transcript lines:
+  `reattribute` moves "You" events to the writer whose record names the file within 30 s, and a re-read 1.5 s after
+  an uncredited change. All verified in the real app (nested KWin, synthetic wheel/clicks) and re-recorded.
+- Released as a full `v0.8.7` at the user's request (not a pre-release).
+- Not done: fun scenes not clicked in the real app (only rendered in Chromium), nothing run on Windows.
+
 
 ### Session 21 — 2026-12-17 (0.8.6 toward a full release, branch `release/0.8.6`, not committed)
 
