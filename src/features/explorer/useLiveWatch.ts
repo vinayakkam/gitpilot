@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { AgentWriter } from "@/bindings/AgentWriter";
 import type { RunningAgent } from "@/bindings/RunningAgent";
 import { api } from "@/lib/api";
-import { type BurnFile, type BurnLine, burnFile, fingerprint, freshLines, tokensFor } from "@/features/fun/burner";
+import { type BurnEvent, type BurnFile, type BurnLine, MAX_EVENTS, burnFile, fingerprint, freshLines, tokensFor } from "@/features/fun/burner";
 
 /** How often the working tree is looked at again, even without a change event. */
 const POLL_MS = 2000;
@@ -24,6 +25,77 @@ export interface LiveWatch {
   hot: (path: string) => boolean;
   /** The most recently changed file, if any changed since watching began. */
   latest: string | null;
+  /** Each burst of writing seen, newest first (at most MAX_EVENTS). */
+  events: BurnEvent[];
+  /** Watching is on hold: nothing is read and nothing is counted. */
+  paused: boolean;
+  setPaused: (paused: boolean) => void;
+  /** Back to zero: the counter, the activity, and a new baseline. */
+  reset: () => void;
+  /** Claude Code sessions and subagents at work here, from their own transcripts. */
+  writers: AgentWriter[];
+  /** Who is writing a file: the session or subagent that wrote it, else the agent running there. */
+  who: (path: string) => Who | null;
+}
+
+/** Whoever a change is credited to. */
+export interface Who {
+  key: string;
+  name: string;
+  /** The model id, when the transcript names one. */
+  model: string | null;
+  subagent: boolean;
+  colour: string;
+}
+
+/**
+ * Events seen before the transcript said who wrote them were put down to you. Once a writer's
+ * own record names the file within REATTRIBUTE_MS of the event, the event is theirs.
+ */
+export const REATTRIBUTE_MS = 30_000;
+export function reattribute(events: BurnEvent[], writers: AgentWriter[]): BurnEvent[] {
+  let changed = false;
+  const out = events.map((e) => {
+    if (e.agent !== "You") return e;
+    let best: { w: AgentWriter; gap: number } | null = null;
+    for (const w of writers) {
+      const f = w.files.find((x) => x.path === e.path);
+      const gap = f ? Math.abs(f.at - e.at) : Infinity;
+      if (gap < REATTRIBUTE_MS && (!best || gap < best.gap)) best = { w, gap };
+    }
+    if (!best) return e;
+    changed = true;
+    return { ...e, agent: writerName(best.w), model: best.w.model };
+  });
+  return changed ? out : events;
+}
+
+/** A transcript's write counts for a change this long afterwards. */
+export const CREDIT_MS = 120_000;
+
+/** What to call a writer: the subagent's own description, or Claude Code for a session. */
+export const writerName = (w: AgentWriter) => (w.subagent ? w.label : "Claude Code");
+
+/** A writer's colour, stable while it works: by its place among the writers sorted by id. */
+export function writerColour(w: AgentWriter, writers: AgentWriter[]): string {
+  const order = [...writers].sort((a, b) => Number(a.subagent) - Number(b.subagent) || a.id.localeCompare(b.id));
+  return COLOURS[Math.max(0, order.findIndex((x) => x.id === w.id)) % COLOURS.length]!;
+}
+
+/**
+ * Who to credit a change to `path` with. A session or subagent whose own Write/Edit call named the
+ * file within CREDIT_MS is direct evidence and wins (the latest such call). Otherwise the agent
+ * the process list puts closest to the file, as before; with neither, nobody (you).
+ */
+export function whoFor(path: string, writers: AgentWriter[], agents: RunningAgent[], now: number): Who | null {
+  let best: { w: AgentWriter; at: number } | null = null;
+  for (const w of writers) {
+    const f = w.files.find((x) => x.path === path);
+    if (f && now - f.at < CREDIT_MS && (!best || f.at > best.at)) best = { w, at: f.at };
+  }
+  if (best) return { key: best.w.id, name: writerName(best.w), model: best.w.model, subagent: best.w.subagent, colour: writerColour(best.w, writers) };
+  const a = agentFor(path, agents);
+  return a ? { key: `pid-${a.pid}`, name: a.name, model: null, subagent: false, colour: agentColour(a, agents) } : null;
 }
 
 /** Who to name for a change, from the agents running in the repository. */
@@ -47,6 +119,11 @@ export function useLiveWatch(id: number | undefined, enabled: boolean, revision:
   const [agents, setAgents] = useState<RunningAgent[]>([]);
   const [agentsKnown, setAgentsKnown] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [events, setEvents] = useState<BurnEvent[]>([]);
+  const [paused, setPausedState] = useState(false);
+  const agentsRef = useRef<RunningAgent[]>([]);
+  const [writers, setWriters] = useState<AgentWriter[]>([]);
+  const writersRef = useRef<AgentWriter[]>([]);
   const prints = useRef<Record<string, { print: string; lines: BurnLine[] }>>({});
   const busy = useRef(false);
   /** The first look is the baseline; after it, a file appearing in the list is news too. */
@@ -62,7 +139,32 @@ export function useLiveWatch(id: number | undefined, enabled: boolean, revision:
     setTokens(0);
     setAgents([]);
     setAgentsKnown(false);
+    setEvents([]);
+    setPausedState(false);
+    agentsRef.current = [];
+    setWriters([]);
+    writersRef.current = [];
   }, [id, enabled]);
+
+  /** What changed while paused (or before a reset) is the new baseline, not news. */
+  const rebase = useCallback(() => {
+    prints.current = {};
+    looked.current = false;
+  }, []);
+  const setPaused = useCallback(
+    (p: boolean) => {
+      if (!p) rebase();
+      setPausedState(p);
+    },
+    [rebase],
+  );
+  const reset = useCallback(() => {
+    rebase();
+    setChangedAt({});
+    setFresh({});
+    setTokens(0);
+    setEvents([]);
+  }, [rebase]);
 
   const look = useCallback(async () => {
     if (id == null || busy.current) return;
@@ -86,8 +188,20 @@ export function useLiveWatch(id: number | undefined, enabled: boolean, revision:
         }
       }
       const t = Date.now();
+      // Something changed: ask the transcripts again first, so the change is credited to whoever
+      // just wrote it rather than to who was writing five seconds ago.
+      if (looked.current && out.some((f) => prints.current[f.path]?.print !== fingerprint(f))) {
+        try {
+          writersRef.current = await api.agentWriters(id);
+          setWriters(writersRef.current);
+          setEvents((e) => reattribute(e, writersRef.current));
+        } catch {
+          // Unchanged: the last list stands.
+        }
+      }
       const moved: Record<string, number> = {};
       const newFresh: Record<string, Set<number>> = {};
+      const burst: BurnEvent[] = [];
       let spent = 0;
       for (const f of out) {
         const print = fingerprint(f);
@@ -97,7 +211,21 @@ export function useLiveWatch(id: number | undefined, enabled: boolean, revision:
           moved[f.path] = t;
           const n = freshLines(before?.lines, f.lines);
           newFresh[f.path] = n;
-          n.forEach((i) => (spent += f.lines[i]?.text.length ?? 0));
+          let chars = 0;
+          let adds = 0;
+          let dels = 0;
+          n.forEach((i) => {
+            const l = f.lines[i];
+            if (!l) return;
+            chars += l.text.length;
+            if (l.kind === "add") adds++;
+            else if (l.kind === "del") dels++;
+          });
+          spent += chars;
+          if (adds + dels > 0) {
+            const w = whoFor(f.path, writersRef.current, agentsRef.current, t);
+            burst.push({ at: t, path: f.path, agent: w?.name ?? "You", model: w?.model ?? null, adds, dels, tokens: tokensFor(chars) });
+          }
         }
         prints.current[f.path] = { print, lines: f.lines };
       }
@@ -107,6 +235,21 @@ export function useLiveWatch(id: number | undefined, enabled: boolean, revision:
         setChangedAt((c) => ({ ...c, ...moved }));
         setFresh((c) => ({ ...c, ...newFresh }));
         setTokens((n) => n + tokensFor(spent));
+        if (burst.length > 0) setEvents((e) => [...burst, ...e].slice(0, MAX_EVENTS));
+        // A transcript is often written a moment after the file: look again shortly for whoever
+        // wrote what could not be credited yet.
+        if (burst.some((b) => b.agent === "You")) {
+          window.setTimeout(() => {
+            void api
+              .agentWriters(id)
+              .then((found) => {
+                writersRef.current = found;
+                setWriters(found);
+                setEvents((e) => reattribute(e, found));
+              })
+              .catch(() => {});
+          }, 1500);
+        }
       }
     } catch {
       // Status failing is shown everywhere else in the app; here it only means "no news".
@@ -118,20 +261,32 @@ export function useLiveWatch(id: number | undefined, enabled: boolean, revision:
   const lookForAgents = useCallback(async () => {
     if (id == null) return;
     try {
-      setAgents(await api.agentsRunning(id));
+      const found = await api.agentsRunning(id);
+      agentsRef.current = found;
+      setAgents(found);
     } catch {
+      agentsRef.current = [];
       setAgents([]);
+    }
+    try {
+      const found = await api.agentWriters(id);
+      writersRef.current = found;
+      setWriters(found);
+      setEvents((e) => reattribute(e, found));
+    } catch {
+      // Claude Code's folder unreadable or absent: the process list still says who runs here.
     }
     setAgentsKnown(true);
   }, [id]);
 
+  const watching = enabled && !paused;
   useEffect(() => {
-    if (!enabled) return;
+    if (!watching) return;
     void look();
-  }, [enabled, revision, look]);
+  }, [watching, revision, look]);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!watching) return;
     void lookForAgents();
     const a = window.setInterval(() => void lookForAgents(), AGENTS_MS);
     const f = window.setInterval(() => {
@@ -142,11 +297,12 @@ export function useLiveWatch(id: number | undefined, enabled: boolean, revision:
       window.clearInterval(a);
       window.clearInterval(f);
     };
-  }, [enabled, look, lookForAgents]);
+  }, [watching, look, lookForAgents]);
 
-  const hot = useCallback((path: string) => now - (changedAt[path] ?? 0) < HOT_MS, [now, changedAt]);
+  const hot = useCallback((path: string) => !paused && now - (changedAt[path] ?? 0) < HOT_MS, [paused, now, changedAt]);
   const latest = Object.entries(changedAt).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-  return { files, changedAt, fresh, tokens, agents, agentsKnown, now, hot, latest };
+  const who = useCallback((path: string) => whoFor(path, writers, agents, now), [writers, agents, now]);
+  return { files, changedAt, fresh, tokens, agents, agentsKnown, now, hot, latest, events, paused, setPaused, reset, writers, who };
 }
 
 /**

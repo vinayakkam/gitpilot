@@ -196,9 +196,11 @@ describe("ExplorerView", () => {
       await screen.findByText("README.md", { selector: "[aria-label='Files being worked on'] *" });
       // The agent writes a line.
       api.diffFile.mockResolvedValue(addLines(["first", "a line Claude wrote"]));
-      expect(await screen.findByText("a line Claude wrote", {}, { timeout: 5000 })).toBeInTheDocument();
+      // While it is played back the file is credited to the agent...
+      expect(await screen.findByText("Claude Code is writing this", {}, { timeout: 5000 })).toBeInTheDocument();
       expect(screen.getAllByLabelText("being written by Claude Code").length).toBeGreaterThan(0);
-      expect(screen.getByText("Claude Code is writing this")).toBeInTheDocument();
+      // ...and the line is written out in full.
+      expect(await screen.findByText("a line Claude wrote", {}, { timeout: 5000 })).toBeInTheDocument();
       await expectNoAxeViolations(container);
     });
 
@@ -211,6 +213,17 @@ describe("ExplorerView", () => {
       api.diffFile.mockResolvedValue(addLines(["brand new line"]));
       expect(await screen.findByText("OpenCode is writing this", {}, { timeout: 5000 })).toBeInTheDocument();
       expect(screen.getByText(/tokens burned/).textContent).not.toMatch(/^0 tokens/);
+      // The activity list says who wrote what, and the agent's chip carries its tally.
+      const activity = screen.getByRole("list", { name: "Activity" });
+      expect(activity.textContent).toMatch(/OpenCode in main\.rs\+1−0/);
+      expect(screen.getByRole("list", { name: "Coding agents at work here" }).textContent).toMatch(/\d+ tokens/);
+      // Pause holds the count; Reset brings it back to zero.
+      fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+      expect(screen.getByText(/· paused/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+      fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+      expect(screen.getByText(/tokens burned/).textContent).toMatch(/^0 tokens/);
+      expect(screen.getByText("Nothing written since watching began.")).toBeInTheDocument();
     });
 
     it("with no agent running, a change is yours", async () => {
