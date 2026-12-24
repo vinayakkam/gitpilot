@@ -41,6 +41,7 @@ React UI ──invoke()──▶ Tauri commands (src-tauri/src/commands/*) ─�
                                                                       ├─ mcp.rs      (`gitpilot mcp`: GitPilot as a read-only MCP server)
                                                                       ├─ signing_keys.rs (SSH/GPG keys that can sign)
                                                                       ├─ watch.rs    (auto-refresh file watcher)
+                                                                      ├─ token_burner.rs (Token burner's AI planner, Windows voice typing)
                                                                       ├─ remote/     (remote control: crypto, relay, dispatch, guard, approval, control)
                                                                       └─ updates.rs  (install kind; Arch updates through pacman)
 ```
@@ -154,7 +155,7 @@ src/                     React app
   components/layout/     Sidebar, RepoToolbar, Toaster
   features/<area>/       onboarding, repositories, overview, changes, diff, compare,
                          history, explorer, branches, remotes, sync, assistant,
-                         settings, remote, computers, fun, updates, palette
+                         settings, remote, computers, fun, burner, updates, palette
   styles/                tokens.css (design tokens, light/dark), base.css
 src-tauri/
   src/commands/          #[tauri::command] fns grouped by area
@@ -403,6 +404,15 @@ Key decisions:
   `<session>/subagents/`). A change is credited to the writer whose Write/Edit named that file within two minutes
   (`whoFor`), else to the process list as before. Only the model, the subagent's description/type and repo-relative
   paths cross IPC -- never a prompt, a reply or file content. A subagent's badge is its model's initial.
+- Token burner's "say what to do" bar (0.8.8, `features/burner`, `token_burner.rs`; the Live tab is in
+  `features/explorer`, and each has its own window event): the pointer presses the app's **real** controls, found by
+  `data-burner` attributes, and never calls git itself, so every guard and dialog still applies. Keep `data-burner` when
+  moving a button. Steps are the closed list `BurnerStep`: nothing in it can discard, delete, reset, rebase or
+  force-push, and nothing should be added that can. `read.ts` reads instructions locally; only what it can't read
+  goes to `token_burner_plan` (AI on and acknowledged), and `parse_plan` refuses a step that doesn't round-trip exactly.
+  Commit, pull and push wait in `agree()`; a yes is void if what was shown changed. `hand.ts` tells the user's
+  input from the pointer's by `isTrusted`. A dialog GitPilot opens itself is always left to the user.
+- A dialog opened from a menu must live outside the menu, which unmounts when it closes (`useBranchSwitch`).
 - Antigravity 2's "Antigravity" is the agent hub, not an editor: `editors::is_agent_hub` (an `app.asar` without
   `resources/app/product.json`) keeps it out of editor detection; the IDE is "Antigravity IDE".
 - Test collection is limited to `src/**` and `remote/src/**` in `vite.config.ts`: a git worktree under `.claude/`

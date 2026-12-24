@@ -12,7 +12,7 @@ export function Toaster() {
       <div role="status" aria-live="polite" className="sr-only">
         {busy ? `${busy}…` : ""}
       </div>
-      <div aria-live="polite" className="pointer-events-none fixed bottom-4 right-4 z-[95] flex w-[380px] max-w-[calc(100vw-32px)] flex-col gap-2">
+      <div aria-live="polite" style={{ bottom: "var(--toast-bottom, 16px)" }} className="pointer-events-none fixed right-4 z-[95] flex w-[380px] max-w-[calc(100vw-32px)] flex-col gap-2">
         {toasts.map((t) => (
           <div key={t.id} role={t.tone === "error" ? "alert" : "status"} className="gp-pop pointer-events-auto rounded-md border border-border bg-surface p-3 shadow-overlay">
             <div className="flex items-start gap-2">

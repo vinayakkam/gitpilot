@@ -231,7 +231,11 @@ export function CommitComposer({ stagedCount }: { stagedCount: number }) {
             </button>
           </div>
           {aiLoading && <div className="flex justify-center p-4"><Spinner label="Generating suggestions" /></div>}
-          {aiError && <ErrorNotice compact className="m-2" error={aiError} />}
+          {aiError && (
+            <div data-burner="commit-suggest-failed">
+              <ErrorNotice compact className="m-2" error={aiError} />
+            </div>
+          )}
           {ai && (
             <>
               <ul className="py-1">
@@ -239,6 +243,7 @@ export function CommitComposer({ stagedCount }: { stagedCount: number }) {
                   <li key={i}>
                     <button
                       type="button"
+                      data-burner={i === 0 ? "commit-suggestion" : undefined}
                       onClick={() => {
                         setSummary(s.subject);
                         setBody(s.body);
@@ -281,6 +286,7 @@ export function CommitComposer({ stagedCount }: { stagedCount: number }) {
         <Input
           ref={summaryRef}
           aria-label="Commit summary"
+          data-burner="commit-summary"
           placeholder={conventional ? "feat: summary of the change" : "Summary of the change"}
           value={summary}
           onChange={(e) => setSummary(e.target.value.replace(/\n/g, " "))}
@@ -295,6 +301,7 @@ export function CommitComposer({ stagedCount }: { stagedCount: number }) {
             <button
               type="button"
               aria-label="Suggest a commit message with AI"
+              data-burner="commit-suggest"
               onClick={suggest}
               disabled={aiLoading || (settings?.ai.enabled === true && stagedCount === 0)}
               className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface-3 hover:text-accent-text disabled:opacity-40"
@@ -307,6 +314,7 @@ export function CommitComposer({ stagedCount }: { stagedCount: number }) {
       {!convOk && <p className="mt-1 text-xs text-warning">Conventional format: type(scope): summary, e.g. “fix: handle missing Git executable”.</p>}
       <TextArea
         aria-label="Commit description (optional)"
+        data-burner="commit-body"
         placeholder="Description (optional)"
         value={body}
         onChange={(e) => setBody(e.target.value)}
@@ -327,7 +335,7 @@ export function CommitComposer({ stagedCount }: { stagedCount: number }) {
       {commitError && <ErrorNotice compact className="mt-2" error={commitError} />}
       <Tooltip content={canCommit ? `${modKey}+Enter` : !summary.trim() ? "Write a summary first" : "Stage the changes you want to commit"}>
         <span className="mt-2 block">
-          <Button variant="primary" className="w-full" disabled={!canCommit} loading={busy === "Commit" || busy === "Amend commit"} onClick={() => gate("commit", () => commit(), { label: summary })}>
+          <Button variant="primary" data-burner="commit" className="w-full" disabled={!canCommit} loading={busy === "Commit" || busy === "Amend commit"} onClick={() => gate("commit", () => commit(), { label: summary })}>
             {amend
               ? "Amend last commit"
               : merging

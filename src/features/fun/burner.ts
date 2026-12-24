@@ -58,12 +58,16 @@ export function freshLines(prev: BurnLine[] | undefined, next: BurnLine[]): Set<
 /** Roughly four characters to a token, which is close enough for a counter nobody is billed for. */
 export const tokensFor = (chars: number) => Math.round(chars / 4);
 
-/** "just now", "12 s ago", "3 min ago". */
+/** "just now", "12 s ago", "3 min ago", "5 h ago", "2 days ago". */
 export function ago(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
   if (s < 3) return "just now";
   if (s < 60) return `${s} s ago`;
-  return `${Math.round(s / 60)} min ago`;
+  const min = Math.round(s / 60);
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  if (h < 48) return `${h} h ago`;
+  return `${Math.round(h / 24)} days ago`;
 }
 
 /** One burst of writing the Live view saw: who, which file, how much. */
@@ -114,7 +118,8 @@ export function flameLevel(rate: number): 0 | 1 | 2 | 3 {
 export function compact(n: number): string {
   if (n < 1000) return String(n);
   if (n < 10_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
-  if (n < 1_000_000) return `${Math.round(n / 1000)}k`;
+  // From 999,500 up, rounding would say "1000k".
+  if (n < 999_500) return `${Math.round(n / 1000)}k`;
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
 }
 
@@ -124,7 +129,8 @@ export function compact(n: number): string {
  */
 export function modelLabel(id: string | null | undefined): string | null {
   if (!id) return null;
-  const parts = id.replace(/^claude-/, "").split("-").filter((p) => !/^\d{8}$/.test(p));
+  // "[1m]" is how Claude Code marks the long context window, not part of the version.
+  const parts = id.replace(/\[[^\]]*\]$/, "").replace(/^claude-/, "").split("-").filter((p) => !/^\d{8}$/.test(p));
   const family = parts.find((p) => /^[a-z]+$/i.test(p));
   const version = parts.filter((p) => /^\d+$/.test(p)).join(".");
   if (!family) return id;

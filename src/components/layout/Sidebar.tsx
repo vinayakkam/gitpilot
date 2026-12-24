@@ -78,6 +78,7 @@ function NavItem({
   trailing,
   shortcut,
   disabled,
+  burner,
 }: {
   icon: ReactNode;
   label: string;
@@ -87,12 +88,15 @@ function NavItem({
   trailing?: ReactNode;
   shortcut?: string;
   disabled?: boolean;
+  /** What Token burner's pointer calls it. */
+  burner?: string;
 }) {
   const btn = (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
+      data-burner={burner}
       aria-current={active ? "page" : undefined}
       aria-label={collapsed ? label : undefined}
       className={cx(
@@ -232,6 +236,7 @@ export function Sidebar() {
             ))}
           <NavItem
             key={s.id}
+            burner={`nav-${s.id}`}
             icon={s.icon}
             label={s.label}
             collapsed={collapsed}
@@ -281,6 +286,7 @@ export function Sidebar() {
           onClick={() => setPage("computers")}
         />
         <NavItem
+          burner="nav-settings"
           icon={<SettingsIcon size={16} />}
           label="Settings"
           collapsed={collapsed}

@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Download, Flame, GitBranch, GitPullRequest, Info, Palette, Search, Settings2, Smartphone, Sparkles, Terminal } from "lucide-react";
+import { Download, Flame, GitBranch, GitPullRequest, Info, MousePointer2, Palette, Search, Settings2, Smartphone, Sparkles, Terminal } from "lucide-react";
 import { openLink } from "@/lib/links";
 import type { CliToolInfo } from "@/bindings/CliToolInfo";
 import type { Settings } from "@/bindings/Settings";
@@ -13,6 +13,7 @@ import { useAsync } from "@/lib/useAsync";
 import { burnTokens } from "@/features/fun/burnTokens";
 import { plural } from "@/lib/format";
 import { allowDesktopNotifications } from "@/lib/desktopNotify";
+import { openTokenBurner } from "@/features/burner/openTokenBurner";
 import { useStore, type SettingsTab } from "@/store/AppStore";
 import { UpdateSettings } from "@/features/updates/UpdateSettings";
 import { AiPane } from "./AiPane";
@@ -138,14 +139,17 @@ function GeneralPane({ settings, set }: PaneProps) {
         />
         <Switch
           label="Token burner mode"
-          description="Files gets a Live tab: watch a coding agent write, file by file, and see which agent it is (Claude Code, OpenCode, Codex…). Or replay your last commit being written, with a counter of the tokens nobody is spending. It only reads. Kashish thought this is fun."
+          description="Files gets a Live tab: watch a coding agent write, file by file, and see which agent it is (Claude Code, OpenCode, Codex…). Or replay your last commit being written, with a counter of the tokens nobody is spending. Watching only reads. Kashish thought this is fun. You can also tell it what you want done, and a pointer flies over and does it with GitPilot's own buttons, asking before it commits, pulls or pushes."
           checked={settings.tokenBurner}
           onChange={(tokenBurner) => void set({ tokenBurner })}
         />
         {settings.tokenBurner && (
-          <div>
+          <div className="flex gap-2">
             <Button size="sm" icon={<Flame size={14} />} onClick={() => burnTokens(setSection)}>
               Burn some tokens
+            </Button>
+            <Button size="sm" icon={<MousePointer2 size={14} />} onClick={openTokenBurner}>
+              Token burner
             </Button>
           </div>
         )}

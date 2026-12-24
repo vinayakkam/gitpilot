@@ -4,7 +4,8 @@
 
 - **Phase:** 6 — reliability and refinement (implemented on Linux and Windows; Windows verified by the user)
 - **Overall:** core Git workflow, branches, remotes, sync, AI provider integration, Claude Code integration and settings are implemented and verified on Linux against real repositories. Linux packages (deb, AppImage) build and launch.
-- **Current working area:** 0.8.7 released (session 22, branch `release/0.8.7`, tag `v0.8.7`; PR left for the user to merge): fun mode scenes for branch
+- **Current working area:** 0.8.8 (session 23, branch `release/0.8.8`, committed, not pushed): Token burner's "say what to do" bar, and fixes to
+  the toolbar's branch switch and the token burner. Before that: 0.8.7 released (session 22, branch `release/0.8.7`, tag `v0.8.7`; PR left for the user to merge): fun mode scenes for branch
   (highway exit), tag (flag) and stash (box on a shelf) plus milestone fireworks; token burner with burn rate,
   sparkline, per-agent tallies, activity, pause/reset, and Claude Code sessions/subagents named with their model
   from Claude Code's transcripts (`claude_sessions.rs`). Before that: 0.8.6 as a full release (session 21, branch `release/0.8.6`, uncommitted): direct Linux
@@ -101,9 +102,26 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
 - [x] Arranging the sidebar, 0.8.1: `settings.sidebar` (order, hidden, showGroups, showCounts) and `arrangeSections`, which keeps a section nobody arranged in its default place and never hides the one you are looking at (6 unit + 1 component test). Settings -> Appearance
 - [~] Command line and MCP, 0.8.5: Install it (npm, `--allow-scripts` for the one package; winget for Node.js on Windows), add/remove MCP servers through each tool's own command, Add GitPilot. Command shapes, both installs and the run check were run against the real tools on Linux in throwaway homes/prefixes; unit + component tested; the Rust suite passed on Windows CI for the release. **Not used on a real Windows machine; not clicked through in the app**
 - [~] GitPilot as an MCP server, 0.8.5: `gitpilot mcp` (`mcp.rs`), six read-only tools over stdio. 4 unit + 4 integration tests on a real registry and repository; the built binary registered with the real Claude Code and reported Connected by `claude mcp list`. OpenCode 2.2.5's `mcp list` is broken, so its side was checked only as far as `opencode debug config` reading the entry
+- [~] Token burner, say what to do, 0.8.8: `features/burner` + `token_burner.rs`. 35 frontend tests, 8 Rust tests; run in the real app on Windows (local instructions, live Claude Code plan, pause, Escape twice, fun-mode dialog, a push to a local bare remote). **Voice typing not tried with a real voice; not run on Linux**
 - [~] Documentation and release preparation (README, CLAUDE.md, INSTALL.md, CHANGELOG, this file; CI builds installers and releases on tags; update packages are signed, installers are not — no code-signing certificate)
 
 ## Work log
+
+### Session 23 — 2026-12-24 (0.8.8, branch `release/0.8.8`, committed, not pushed)
+
+- User: a feature like ChatGPT's Skydive under Token burner, as 0.8.8; bug fixes; tests; try it on `D:\test`; a
+  video and screenshots; no co-author lines in commits.
+- The bar was first called Skydive; the user asked for it to be named Token burner. See the key decision in CLAUDE.md. `read.ts` (local rules), `pilot.ts` (one step at a time),
+  `TokenBurner.tsx` (bar, pointer in a popover so it shows above dialogs, review card).
+- Fixed: the toolbar's switch-with-changes dialog lived in the menu that unmounted, so nothing happened;
+  `useLiveWatch` let a look in flight land after a repository switch, reset or resume (`round`); a change undone and
+  made again wasn't counted; `ago`, `compact` and `modelLabel` edge cases; a race in `RemotePane.test.tsx`. The
+  toolbar and `useLiveWatch` tests were seen failing without their fixes.
+- **Run for real on Windows**: a debug build under its own identifier, driven over WebView2's debugging port.
+  `D:\test` was used for the video (`docs/media/token-burner/`); it keeps a local, unpushed `token-burner-demo` branch.
+  A real push went to a bare clone in a temporary folder only.
+- Checks: vitest 349, `cargo test` 488 (6 ignored), clippy, fmt, typecheck, lint and the frontend build all pass.
+- Not done: voice with a real voice, Linux, installers. AI plans only tried with Claude Code (Haiku).
 
 ### Session 22 — 2026-12-18 (0.8.7, branch `release/0.8.7`, released as `v0.8.7`)
 
@@ -717,6 +735,10 @@ and no terminal has not); either direct install on a real Linux desktop; the Ant
 `file_open_default` on Linux (xdg-open) and Windows; Watch live against a real agent; remote servers and `--env`
 through the real tools from the app (the argument shapes were run by hand against the real CLIs). Agent detection on Linux (`/proc/<pid>/cwd`; only Windows was run) and for agents other than Claude Code and
 OpenCode (their program names and package markers are from their documentation, not observed).
+
+26. **Token burner's "say what to do" bar, what has not been run** (session 23): Windows voice typing with a real voice (the button and the
+pause-means-submit rule are tested with typed text only); any of it on Linux, where there is no microphone button;
+AI plans through a provider other than Claude Code.
 
 ## Roadmap (agreed with the user, 2026-10-21)
 

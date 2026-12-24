@@ -21,6 +21,7 @@ import { RemoteApprovals } from "@/features/remote/RemoteApprovals";
 import { RemotesView } from "@/features/remotes/RemotesView";
 import { RepositoriesView } from "@/features/repositories/RepositoriesView";
 import { SettingsView } from "@/features/settings/SettingsView";
+import { TokenBurner } from "@/features/burner/TokenBurner";
 import { hasMod } from "@/lib/platform";
 import { AppStoreProvider, useStore } from "@/store/AppStore";
 import { UpdateDialog } from "@/features/updates/UpdateDialog";
@@ -142,6 +143,7 @@ function Shell() {
       </div>
       <CommandPalette />
       <UpdateDialog />
+      <TokenBurner />
       <Toaster />
       <TitleTooltips />
       <RemoteApprovals />

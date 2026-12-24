@@ -88,3 +88,7 @@ test("a change first put down to you goes to the subagent once its record names 
   // Nothing to change: the same array back, so nothing re-renders.
   expect(reattribute(events, [])).toBe(events);
 });
+
+test("a long-context model is named like any other", () => {
+  expect(modelLabel("claude-opus-5-6[1m]")).toBe("Opus 5.6");
+});

@@ -128,9 +128,15 @@ export function useLiveWatch(id: number | undefined, enabled: boolean, revision:
   const busy = useRef(false);
   /** The first look is the baseline; after it, a file appearing in the list is news too. */
   const looked = useRef(false);
+  /**
+   * Goes up whenever the baseline is thrown away. A look that started before then is about another
+   * repository, or a count that was reset, and must leave no trace.
+   */
+  const round = useRef(0);
 
   // A new repository, or watching switched on again: start from a clean baseline.
   useEffect(() => {
+    round.current++;
     prints.current = {};
     looked.current = false;
     setFiles([]);
@@ -148,6 +154,7 @@ export function useLiveWatch(id: number | undefined, enabled: boolean, revision:
 
   /** What changed while paused (or before a reset) is the new baseline, not news. */
   const rebase = useCallback(() => {
+    round.current++;
     prints.current = {};
     looked.current = false;
   }, []);
@@ -169,6 +176,8 @@ export function useLiveWatch(id: number | undefined, enabled: boolean, revision:
   const look = useCallback(async () => {
     if (id == null || busy.current) return;
     busy.current = true;
+    const mine = round.current;
+    const stale = () => round.current !== mine;
     try {
       const status = await api.status(id);
       const byPath = new Map<string, (typeof status.files)[number]>();
@@ -187,12 +196,17 @@ export function useLiveWatch(id: number | undefined, enabled: boolean, revision:
           // A file that vanished between the two reads is simply not shown this time.
         }
       }
+      if (stale()) return;
+      // A file that went back to how it was starts over: the same change made again is news again.
+      for (const p of Object.keys(prints.current)) if (!byPath.has(p)) delete prints.current[p];
       const t = Date.now();
       // Something changed: ask the transcripts again first, so the change is credited to whoever
       // just wrote it rather than to who was writing five seconds ago.
       if (looked.current && out.some((f) => prints.current[f.path]?.print !== fingerprint(f))) {
         try {
-          writersRef.current = await api.agentWriters(id);
+          const found = await api.agentWriters(id);
+          if (stale()) return;
+          writersRef.current = found;
           setWriters(writersRef.current);
           setEvents((e) => reattribute(e, writersRef.current));
         } catch {
@@ -243,6 +257,7 @@ export function useLiveWatch(id: number | undefined, enabled: boolean, revision:
             void api
               .agentWriters(id)
               .then((found) => {
+                if (stale()) return;
                 writersRef.current = found;
                 setWriters(found);
                 setEvents((e) => reattribute(e, found));
@@ -258,18 +273,25 @@ export function useLiveWatch(id: number | undefined, enabled: boolean, revision:
     }
   }, [id]);
 
+  const current = useRef(id);
+  current.current = id;
   const lookForAgents = useCallback(async () => {
     if (id == null) return;
+    // Pausing and resetting don't change who is here; another repository does.
+    const other = () => current.current !== id;
     try {
       const found = await api.agentsRunning(id);
+      if (other()) return;
       agentsRef.current = found;
       setAgents(found);
     } catch {
+      if (other()) return;
       agentsRef.current = [];
       setAgents([]);
     }
     try {
       const found = await api.agentWriters(id);
+      if (other()) return;
       writersRef.current = found;
       setWriters(found);
       setEvents((e) => reattribute(e, found));

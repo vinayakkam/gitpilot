@@ -87,7 +87,7 @@ export function NewBranchDialog({ open, onClose, startPoint }: { open: boolean; 
             <Button onClick={onClose} disabled={busy}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" loading={busy} disabled={!name.trim() || !!problem || unborn}>
+            <Button type="submit" data-burner="branch-create" variant="primary" loading={busy} disabled={!name.trim() || !!problem || unborn}>
               Create branch
             </Button>
           </>
@@ -96,7 +96,7 @@ export function NewBranchDialog({ open, onClose, startPoint }: { open: boolean; 
         <div className="flex flex-col gap-3">
           <Field label="Branch name" error={problem}>
             {(p) => (
-              <Input {...p} autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="feature/short-description" className="font-mono text-sm" />
+              <Input {...p} data-burner="branch-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="feature/short-description" className="font-mono text-sm" />
             )}
           </Field>
           <Checkbox checked={checkout} onChange={setCheckout} label="Switch to the new branch" />

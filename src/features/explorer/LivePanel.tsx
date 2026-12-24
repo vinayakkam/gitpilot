@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, Bot, CircleCheck, CircleDashed, CornerDownRight, Flame, Pause, PenLine, Play, RotateCcw, Square, User } from "lucide-react";
+import { ArrowDown, Bot, CircleCheck, CircleDashed, CornerDownRight, Flame, MousePointer2, Pause, PenLine, Play, RotateCcw, Square, User } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { FileGlyph } from "@/components/ui/FileGlyph";
 import { Segmented } from "@/components/ui/Segmented";
 import { cx } from "@/components/ui/cx";
 import { api } from "@/lib/api";
+import { modKey } from "@/lib/platform";
 import { ago, type BurnEvent, type BurnFile, type BurnLine, burnFile, burnRate, burnSeries, compact, flameLevel, modelLabel, tallyByAgent, tokensFor } from "@/features/fun/burner";
+import { openTokenBurner } from "@/features/burner/openTokenBurner";
 import { IDLE, type Playback, advance, enqueue, speedFor } from "./playback";
 import { agentColour, initials, type LiveWatch, type Who, writerColour, writerName } from "./useLiveWatch";
 
@@ -522,6 +524,9 @@ export function LivePanel({ repoId, live, focus, onFocus }: { repoId: number; li
             </Button>
           </>
         )}
+        <Button size="sm" icon={<MousePointer2 size={12} />} onClick={openTokenBurner} title={`Say what to do and a pointer does it (${modKey}+Shift+Space)`}>
+          Token burner
+        </Button>
         {mode === "replay" && (
           <Button
             size="sm"

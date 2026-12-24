@@ -626,7 +626,7 @@ pub async fn conflict_help(
 }
 
 /// Finds the outermost JSON object in a reply (models sometimes add prose or code fences).
-fn parse_json_object<T: serde::de::DeserializeOwned>(text: &str) -> AppResult<T> {
+pub(crate) fn parse_json_object<T: serde::de::DeserializeOwned>(text: &str) -> AppResult<T> {
     let bad = || {
         AppError::new(
             ErrorKind::AiFailed,
