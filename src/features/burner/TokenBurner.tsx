@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowUp, Check, CircleDashed, CircleX, Hand, Mic, MousePointer2, Pause, Play, Square, X } from "lucide-react";
+import { ArrowUp, Check, CircleDashed, CircleX, Flame, Hand, Mic, MousePointer2, Pause, Play, Square, X } from "lucide-react";
 import type { BurnerStep } from "@/bindings/BurnerStep";
 import { Button } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
@@ -41,7 +41,7 @@ interface Pointer {
   x: number;
   y: number;
   words: string;
-  /** In the air (under its canopy) or on the target. */
+  /** In the air (on its flame) or on the target. */
   air: boolean;
   ms: number;
   /** What it landed on; the ring and the pointer stay with it when the page moves. */
@@ -108,19 +108,17 @@ function FlyingPointer({ at }: { at: Pointer }) {
         <div className="absolute rounded border-2 border-accent" style={{ left: box.x - 3, top: box.y - 3, width: box.width + 6, height: box.height + 6 }} />
       )}
       <div className="absolute left-0 top-0" style={{ transform: `translate(${x}px, ${y}px)`, transition: `transform ${at.ms}ms cubic-bezier(0.3, 0.1, 0.2, 1)` }}>
-        {at.presses > 0 && !at.air && <span key={at.presses} className="gp-touchdown absolute -left-4 -top-4 block h-8 w-8 rounded-full bg-accent" />}
-        {/* The canopy: open on the way down, folded once landed. */}
-        <svg
-          width="40"
-          height="44"
-          viewBox="0 0 40 44"
-          className="absolute -left-3 -top-10 origin-bottom"
+        {at.presses > 0 && !at.air && <span key={at.presses} className="gp-press-ring absolute -left-4 -top-4 block h-8 w-8 rounded-full bg-conflict" />}
+        {/* The flame it flies on: alight in the air, out once it lands so it never covers the button. */}
+        <span
+          className="absolute -left-2.5 -top-9 origin-bottom"
           style={{ transform: at.air ? "scale(1)" : "scale(0.1)", opacity: at.air ? 1 : 0, transition: "transform 180ms ease-out, opacity 180ms ease-out" }}
         >
-          <path d="M3 17 18 42 M13.5 15 18 42 M26.5 15 18 42 M37 17 18 42" stroke="var(--text-muted)" strokeWidth="1" fill="none" />
-          <path d="M2 18C2 7 10 1 20 1s18 6 18 17c-3-3-8-3-11.500 0-3-3-10-3-13 0C10 15 5 15 2 18Z" fill="var(--fun-sun)" stroke="var(--fun-ink)" strokeWidth="1.200" />
-          <path d="M13.500 18C13.500 9 16 3 20 1c4 2 6.500 8 6.500 17-3-3-10-3-13 0Z" fill="var(--accent)" stroke="var(--fun-ink)" strokeWidth="1.200" />
-        </svg>
+          <svg width="36" height="48" viewBox="0 0 36 48" className="gp-flicker-fast block">
+            <path d="M19 1c2 8 13 13 13 27 0 10-6 18-14 18S4 38 4 28c0-6 3-10 6-13 0 4 1 6 3 7 1-8 1-15 6-21Z" fill="var(--conflict)" />
+            <path d="M19 17c1 5 7 8 7 16 0 7-3 11-8 11s-8-4-8-10c0-4 2-6 4-8 0 2 1 3 2 4 1-5 1-9 3-13Z" fill="var(--fun-sun)" />
+          </svg>
+        </span>
         <svg width="20" height="22" viewBox="0 0 20 22" className="absolute -left-0.5 -top-0.5">
           <path d="M2 1.500v16l4.300-4 2.900 6.700 3-1.300-2.900-6.500h6Z" fill="var(--accent)" stroke="var(--on-accent)" strokeWidth="1.500" strokeLinejoin="round" />
         </svg>
@@ -532,7 +530,7 @@ export function TokenBurner({ pace = 1 }: { pace?: number }) {
         className="gp-pop fixed bottom-4 right-4 z-[94] flex w-[400px] max-w-[calc(100vw-32px)] flex-col gap-2 rounded-md border border-border bg-surface p-3 shadow-overlay"
       >
         <header className="flex items-center gap-2">
-          <MousePointer2 size={14} aria-hidden className="text-accent-text" />
+          <Flame size={14} aria-hidden className="text-conflict" />
           <h2 className="text-base font-semibold">Token burner</h2>
           <span className="flex-1 truncate text-xs text-faint" title="Simple instructions are read here, without AI. Others go to the AI provider in Settings, with file and branch names only.">
             {tokens > 0 ? `about ${tokens.toLocaleString()} tokens burned` : "0 tokens burned"}

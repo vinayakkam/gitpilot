@@ -275,7 +275,7 @@
 }
 
 /* Token burner: where the pointer pressed. */
-@keyframes gp-touchdown {
+@keyframes gp-press-ring {
   from {
     opacity: 0.7;
     transform: scale(0.3);
@@ -285,8 +285,8 @@
     transform: scale(1.6);
   }
 }
-.gp-touchdown {
-  animation: gp-touchdown 420ms ease-out forwards;
+.gp-press-ring {
+  animation: gp-press-ring 420ms ease-out forwards;
 }
 /* A popover only so the pointer can fly over dialogs; none of a popover's own looks. */
 .gp-burner[popover] {
