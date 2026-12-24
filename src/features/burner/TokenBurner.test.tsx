@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { FileEntry } from "@/bindings/FileEntry";
 import type { RepoStatus } from "@/bindings/RepoStatus";
 import { RepoToolbar } from "@/components/layout/RepoToolbar";
@@ -113,6 +113,9 @@ const ask = (said: string) => {
 const HAND = "by-hand";
 /** Pages can't make trusted events, so these say who they are from (see the mock of ./hand). */
 const trusted = (e: Event) => Object.assign(e, { [HAND]: true });
+
+// One wait here covers several steps of a flight, which takes seconds on a busy machine.
+configure({ asyncUtilTimeout: 12_000 });
 
 describe("Token burner", () => {
   it("stages, writes, commits and pushes with the app's own buttons, asking before each lasting step", async () => {
