@@ -57,6 +57,8 @@ test("times read as words", () => {
   expect(ago(500)).toBe("just now");
   expect(ago(12_000)).toBe("12 s ago");
   expect(ago(180_000)).toBe("3 min ago");
+  expect(ago(5 * 3_600_000)).toBe("5 h ago");
+  expect(ago(72 * 3_600_000)).toBe("3 days ago");
 });
 
 import { type BurnEvent, burnRate, burnSeries, compact, flameLevel, tallyByAgent } from "./burner";
@@ -85,4 +87,5 @@ test("each writer's tokens and lines add up, biggest first", () => {
 test("the flame grows with the rate, and numbers read short", () => {
   expect([0, 50, 800, 5000].map(flameLevel)).toEqual([0, 1, 2, 3]);
   expect([950, 1200, 1000, 34_400, 1_500_000].map(compact)).toEqual(["950", "1.2k", "1k", "34k", "1.5M"]);
+  expect([999_499, 999_600].map(compact)).toEqual(["999k", "1M"]);
 });
