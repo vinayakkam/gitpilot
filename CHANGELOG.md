@@ -6,7 +6,7 @@ Token burner does things now: say what you want, and a pointer does it with GitP
 
 ### Token burner: say what to do
 - **Type it, and watch it happen.** "Create a branch called login fix, stage everything and commit
-  with message Fix the login" becomes a list of steps, and a pointer flies to each button on a flame and
+  with message Fix the login" becomes a list of steps, and a pointer flies to each button and
   presses it while you watch. Open it from Files → Live, the command palette, or Ctrl+Shift+Space.
   It comes with token burner mode (Settings → General).
 - **It asks before a commit, a pull or a push**, showing what is about to happen, with the pointer
