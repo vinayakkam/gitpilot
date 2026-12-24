@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.8.8 — 2026-12-24
+
+Token burner does things now: say what you want, and a pointer does it with GitPilot's own buttons.
+
+### Token burner: say what to do
+- **Type it, and watch it happen.** "Create a branch called login fix, stage everything and commit
+  with message Fix the login" becomes a list of steps, and a pointer flies to each button and
+  presses it while you watch. Open it from Files → Live, the command palette, or Ctrl+Shift+Space.
+  It comes with token burner mode (Settings → General).
+- **It asks before a commit, a pull or a push**, showing what is about to happen, with the pointer
+  waiting on the button. If the files, the message or the branch change while it waits, your yes no
+  longer counts and it asks you to start again.
+- **You're always in charge.** Click or type anywhere else and it pauses until you press Continue.
+  Press Escape twice to stop. Say something new to change course, or "then push" to add to the list.
+- **Some things it never does**: discard, delete, reset, rebase or force-push. There is no step for
+  them, whoever asks. When GitPilot shows one of its own questions, Token burner leaves it to you.
+- **Everyday instructions cost no tokens.** They are read on your computer. Anything else goes to
+  your AI provider only if you have AI help on, with your instruction and the names of your
+  branches and changed files (never their contents, and not files that look like keys or `.env`).
+- **Talk instead of typing (Windows).** The microphone button opens Windows voice typing.
+
+### Fixed
+- **Switching branches from the toolbar with uncommitted changes did nothing.** The question about
+  what to do with your changes closed together with the menu before you could see it.
+- **The Live tab counted another repository's changes** when you switched repository, reset or
+  resumed while it was still reading the last one.
+- **The Live tab missed a change you undid and then made again.**
+- The Live tab shows hours and days instead of hundreds of minutes, and 1M instead of 1000k.
+
 ## 0.8.7 — 2026-12-18
 
 More fun mode, and a token burner that knows which model is writing.
