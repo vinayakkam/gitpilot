@@ -36,9 +36,13 @@ import { toAppError } from "@/lib/errors";
 import { plural, relativeTime } from "@/lib/format";
 import { useStore } from "@/store/AppStore";
 
-function BranchPicker({ anchor, onClose, onNew }: { anchor: DOMRect; onClose: () => void; onNew: () => void }) {
+/**
+ * The branch menu. Switching belongs to the toolbar (`onSwitch`), not to this menu: with
+ * uncommitted changes it asks what to do with them, and a dialog owned by the menu went away with
+ * the menu before anyone saw it.
+ */
+function BranchPicker({ anchor, onClose, onNew, onSwitch }: { anchor: DOMRect; onClose: () => void; onNew: () => void; onSwitch: (branch: string) => void }) {
   const { activeRepo } = useStore();
-  const { request, dialog } = useBranchSwitch();
   const [branches, setBranches] = useState<Branch[] | null>(null);
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
@@ -62,7 +66,7 @@ function BranchPicker({ anchor, onClose, onNew }: { anchor: DOMRect; onClose: ()
 
   const choose = (b: Branch) => {
     onClose();
-    if (!b.isCurrent) request({ kind: "local", name: b.name });
+    if (!b.isCurrent) onSwitch(b.name);
   };
 
   return (
@@ -114,6 +118,7 @@ function BranchPicker({ anchor, onClose, onNew }: { anchor: DOMRect; onClose: ()
                 type="button"
                 role="option"
                 aria-selected={i === active}
+                data-burner={`branch:${b.name}`}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => choose(b)}
                 className={cx("flex h-7 w-full items-center gap-2 px-3 text-left text-base", i === active && "bg-surface-2")}
@@ -128,6 +133,7 @@ function BranchPicker({ anchor, onClose, onNew }: { anchor: DOMRect; onClose: ()
           <div className="border-t border-border p-1">
             <button
               type="button"
+              data-burner="branch-new"
               onClick={() => {
                 onClose();
                 onNew();
@@ -140,7 +146,6 @@ function BranchPicker({ anchor, onClose, onNew }: { anchor: DOMRect; onClose: ()
         </div>,
         document.body,
       )}
-      {dialog}
     </>
   );
 }
@@ -202,6 +207,7 @@ function SyncStrip({ fetchError }: { fetchError: AppError | null }) {
 export function RepoToolbar() {
   const { activeRepo, status, busy, progress, run, revision, refreshStatus, statusLoading, notify } = useStore();
   const { pull, dialog: pullDialog } = usePull();
+  const { request: switchBranch, dialog: switchDialog } = useBranchSwitch();
   // `fetch` is declared below; the callback only runs later.
   useAutoFetch(() => void pull(), () => fetch());
   const tools = useExternalTools();
@@ -310,6 +316,7 @@ export function RepoToolbar() {
         <button
           type="button"
           aria-haspopup="listbox"
+          data-burner="branch-picker"
           aria-label={`Current branch: ${b?.head ?? "none"}. Switch branch`}
           onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())}
           disabled={!status}
@@ -343,7 +350,7 @@ export function RepoToolbar() {
           <span className="mx-1 h-5 w-px bg-border" aria-hidden />
           <Tooltip content={remotes.length ? "Download new commits from all remotes without changing your files" : "No remotes configured"}>
             <span>
-              <Button size="md" icon={<RefreshCw size={13} />} onClick={() => gate("fetch", () => fetch())} disabled={!!busy || remotes.length === 0} loading={busy === "Fetch"}>
+              <Button size="md" data-burner="fetch" icon={<RefreshCw size={13} />} onClick={() => gate("fetch", () => fetch())} disabled={!!busy || remotes.length === 0} loading={busy === "Fetch"}>
                 Fetch
               </Button>
             </span>
@@ -358,7 +365,7 @@ export function RepoToolbar() {
             }
           >
             <span>
-              <Button size="md" variant={behind > 0 ? "primary" : "secondary"} icon={<ArrowDownToLine size={13} />} onClick={() => gate("pull", () => pull(), { count: behind || undefined })} disabled={!!busy || !canPull || midOperation} loading={busy === "Pull"}>
+              <Button size="md" data-burner="pull" variant={behind > 0 ? "primary" : "secondary"} icon={<ArrowDownToLine size={13} />} onClick={() => gate("pull", () => pull(), { count: behind || undefined })} disabled={!!busy || !canPull || midOperation} loading={busy === "Pull"}>
                 Pull{behind ? ` ${behind}` : ""}
               </Button>
             </span>
@@ -367,6 +374,7 @@ export function RepoToolbar() {
             <span>
               <Button
                 size="md"
+                data-burner="push"
                 variant={(aheadCount > 0 && behind === 0) || (!hasUpstream && !twin && canPush) ? "primary" : "secondary"}
                 icon={hasUpstream || twin ? <ArrowUpFromLine size={13} /> : <CloudUpload size={13} />}
                 disabled={!!busy || !canPush}
@@ -402,9 +410,10 @@ export function RepoToolbar() {
           )}
         </div>
       )}
-      {picker && <BranchPicker anchor={picker} onClose={() => setPicker(null)} onNew={() => setNewBranch(true)} />}
+      {picker && <BranchPicker anchor={picker} onClose={() => setPicker(null)} onNew={() => setNewBranch(true)} onSwitch={(name) => switchBranch({ kind: "local", name })} />}
       <NewBranchDialog open={newBranch} onClose={() => setNewBranch(false)} />
       {pullDialog}
+      {switchDialog}
       {funGate}
       {pushMenu && <Menu at={pushMenu} items={pushItems} onClose={() => setPushMenu(null)} />}
       {openMenu && (
