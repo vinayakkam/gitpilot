@@ -21,6 +21,7 @@ pub mod secrets;
 pub mod settings;
 pub mod signing_keys;
 pub mod state;
+pub mod token_burner;
 pub mod updates;
 pub mod watch;
 
@@ -228,6 +229,8 @@ pub fn run() {
             commands::assist::ai_explain,
             commands::assist::ai_pr_description,
             commands::assist::ai_conflict_help,
+            commands::assist::token_burner_plan,
+            commands::assist::voice_typing_open,
             commands::assist::claude_detect,
             commands::assist::opencode_detect,
             commands::signing::signing_get,

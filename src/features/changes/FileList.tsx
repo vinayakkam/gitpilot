@@ -245,11 +245,11 @@ export function FileList({ files, selected, focusKey, onSelect, actions, disable
             <IconButton size="sm" tone="danger" label="Discard changes…" icon={<Undo2 size={13} />} disabled={disabled} onClick={(e) => { e.stopPropagation(); actions.discard(selectedFiles(f)); }} />
           )}
           {f.area === "staged" ? (
-            <IconButton size="sm" label="Unstage" icon={<Minus size={14} />} disabled={disabled} onClick={(e) => { e.stopPropagation(); actions.unstage(selectedFiles(f)); }} />
+            <IconButton size="sm" data-burner="unstage" label="Unstage" icon={<Minus size={14} />} disabled={disabled} onClick={(e) => { e.stopPropagation(); actions.unstage(selectedFiles(f)); }} />
           ) : f.area === "conflicted" ? (
             <IconButton size="sm" label="Mark as resolved (stage)" icon={<Check size={14} />} disabled={disabled} onClick={(e) => { e.stopPropagation(); actions.stage(selectedFiles(f)); }} />
           ) : (
-            <IconButton size="sm" label="Stage" icon={<Plus size={14} />} disabled={disabled} onClick={(e) => { e.stopPropagation(); actions.stage(selectedFiles(f)); }} />
+            <IconButton size="sm" data-burner="stage" label="Stage" icon={<Plus size={14} />} disabled={disabled} onClick={(e) => { e.stopPropagation(); actions.stage(selectedFiles(f)); }} />
           )}
         </span>
       </div>
@@ -289,10 +289,10 @@ export function FileList({ files, selected, focusKey, onSelect, actions, disable
       </div>
       {(hasStaged || hasUnstaged) && (
         <div className="flex shrink-0 items-center gap-1 border-t border-border px-2 py-1.5">
-          <Button size="sm" variant="ghost" icon={<Plus size={12} />} disabled={disabled || !hasUnstaged} onClick={actions.stageAll}>
+          <Button size="sm" variant="ghost" icon={<Plus size={12} />} disabled={disabled || !hasUnstaged} data-burner="stage-all" onClick={actions.stageAll}>
             Stage everything
           </Button>
-          <Button size="sm" variant="ghost" icon={<Minus size={12} />} disabled={disabled || !hasStaged} onClick={actions.unstageAll}>
+          <Button size="sm" variant="ghost" icon={<Minus size={12} />} disabled={disabled || !hasStaged} data-burner="unstage-all" onClick={actions.unstageAll}>
             Unstage everything
           </Button>
         </div>

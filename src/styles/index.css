@@ -273,3 +273,36 @@
   animation: gp-flicker 0.35s ease-in-out infinite;
   transform-origin: 50% 90%;
 }
+
+/* Token burner: where the pointer pressed. */
+@keyframes gp-touchdown {
+  from {
+    opacity: 0.7;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+.gp-touchdown {
+  animation: gp-touchdown 420ms ease-out forwards;
+}
+/* A popover only so the pointer can fly over dialogs; none of a popover's own looks. */
+.gp-burner[popover] {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: transparent;
+  pointer-events: none;
+}
+.gp-burner[popover]::backdrop {
+  display: none;
+}

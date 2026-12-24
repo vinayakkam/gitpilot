@@ -17,6 +17,7 @@ use crate::opencode;
 use crate::secrets;
 use crate::settings::{AiProviderKind, AssistantTool, Settings};
 use crate::state::AppState;
+use crate::token_burner::{self, BurnerPlan};
 
 /// Settings, API key and Claude Code path for an AI request, once the privacy notice was accepted.
 fn ai_ctx(state: &AppState) -> AppResult<(Settings, Option<String>, Option<std::path::PathBuf>)> {
@@ -138,6 +139,36 @@ pub async fn ai_conflict_help(
     repo!(state, id, git, root, r);
     let blocks = r.conflict_blocks(&path).await?;
     ai::conflict_help(&s.ai, key, claude, &path, &blocks).await
+}
+
+/// Turns an instruction Token burner couldn't read by itself into steps, with the configured AI.
+/// Changes nothing: the UI carries the steps out by pressing GitPilot's own buttons.
+#[tauri::command]
+pub async fn token_burner_plan(
+    state: State<'_, AppState>,
+    id: i64,
+    said: String,
+) -> AppResult<BurnerPlan> {
+    let (s, key, claude) = ai_ctx(&state)?;
+    repo!(state, id, git, root, r);
+    let status = r.status().await?;
+    let mut files: Vec<String> = status.files.iter().map(|f| f.path.clone()).collect();
+    files.dedup();
+    let branches: Vec<String> = r
+        .branches()
+        .await?
+        .into_iter()
+        .filter(|b| !b.is_remote)
+        .map(|b| b.name)
+        .collect();
+    let head = status.branch.head.as_deref();
+    token_burner::plan(&s.ai, key, claude, &said, head, &files, &branches).await
+}
+
+/// Opens the system's voice typing for the box that has focus (Windows only).
+#[tauri::command]
+pub fn voice_typing_open() -> AppResult<()> {
+    token_burner::open_voice_typing()
 }
 
 /// Whether Claude Code is signed in to a Claude account.

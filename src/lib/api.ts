@@ -70,6 +70,7 @@ import type { ProgressEvent } from "@/bindings/ProgressEvent";
 import type { Remote } from "@/bindings/Remote";
 import type { RepoRecord } from "@/bindings/RepoRecord";
 import type { RepoStatus } from "@/bindings/RepoStatus";
+import type { BurnerPlan } from "@/bindings/BurnerPlan";
 import type { Settings } from "@/bindings/Settings";
 import type { Signature } from "@/bindings/Signature";
 import type { SigningConfig } from "@/bindings/SigningConfig";
@@ -385,6 +386,8 @@ export const api = {
   aiExplain: (id: number, target: ExplainTarget) => invoke<AiText>("ai_explain", { id, target }),
   /** `base` is the branch the pull request goes into, as a local ref (e.g. "origin/main"). */
   aiPrDescription: (id: number, base: string) => invoke<PrDescription>("ai_pr_description", { id, base }),
+  tokenBurnerPlan: (id: number, said: string) => invoke<BurnerPlan>("token_burner_plan", { id, said }),
+  voiceTypingOpen: () => invoke<void>("voice_typing_open"),
   aiConflictHelp: (id: number, path: string) => invoke<ConflictHelp>("ai_conflict_help", { id, path }),
   claudeDetect: () => invoke<CliToolInfo>("claude_detect"),
   openCodeDetect: () => invoke<CliToolInfo>("opencode_detect"),
