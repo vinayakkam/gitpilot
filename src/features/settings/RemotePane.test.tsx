@@ -138,7 +138,8 @@ describe("RemoteApprovals", () => {
     expect(await screen.findByText("Pixel wants to push to the remote")).toBeInTheDocument();
     // It says where it came from, so a request nobody expected is obvious.
     expect(screen.getByText(/came from a phone/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Allow once" }));
+    // findBy: the text is there a moment before the dialog around it is open.
+    fireEvent.click(await screen.findByRole("button", { name: "Allow once" }));
 
     await waitFor(() => expect(api.remoteApprovalAnswer).toHaveBeenCalledWith("req-1", "once"));
   });
@@ -149,7 +150,7 @@ describe("RemoteApprovals", () => {
     inStore(<RemoteApprovals />);
     await screen.findByText("Pixel wants to push to the remote");
 
-    fireEvent.click(screen.getByRole("button", { name: "No" }));
+    fireEvent.click(await screen.findByRole("button", { name: "No" }));
 
     await waitFor(() => expect(api.remoteApprovalAnswer).toHaveBeenCalledWith("req-1", "refuse"));
   });
