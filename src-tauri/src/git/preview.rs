@@ -69,7 +69,8 @@ pub struct IntegratePreview {
     /// run (Git older than 2.38).
     pub conflicts: Option<Vec<String>>,
     /// Uncommitted changes Git would refuse to work over: for a merge, changed files the merge
-    /// also changes; for a rebase, any change to a tracked file.
+    /// also changes, plus every staged file unless it is a fast-forward (Git won't record them
+    /// in a merge commit); for a rebase, any change to a tracked file.
     pub blocked_by: Vec<String>,
 }
 
@@ -225,10 +226,15 @@ impl Repo<'_> {
             .filter(|f| matches!(f.area, Area::Staged | Area::Unstaged | Area::Conflicted));
         let blocked_by: BTreeSet<String> = match kind {
             IntegrateKind::Rebase => dirty_tracked.map(|f| f.path.clone()).collect(),
+            // Files the merge changes, whatever their state; and for a merge that makes a merge
+            // commit, anything staged at all: Git refuses rather than record it in that commit.
             IntegrateKind::Merge => st
                 .files
                 .iter()
-                .filter(|f| changed.contains(&f.path))
+                .filter(|f| {
+                    changed.contains(&f.path)
+                        || (!fast_forward && matches!(f.area, Area::Staged | Area::Conflicted))
+                })
                 .map(|f| f.path.clone())
                 .collect(),
         };

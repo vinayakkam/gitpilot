@@ -223,7 +223,7 @@ async fn a_merge_can_be_undone_and_uncommitted_work_elsewhere_survives() {
     // Work started after the merge, in a file the merge didn't touch, is kept.
     write(&root, "b.txt", "started after\n");
     let saved = r
-        .undo(&point.backup, &point.after, point.mode)
+        .undo(&point.backup, &point.branch, &point.after, point.mode)
         .await
         .unwrap();
     assert_eq!(head(&r).await, before);
@@ -306,7 +306,7 @@ async fn an_undo_refuses_once_the_branch_has_moved_on() {
     let after_commit = head(&r).await;
 
     let e = r
-        .undo(&point.backup, &point.after, point.mode)
+        .undo(&point.backup, &point.branch, &point.after, point.mode)
         .await
         .unwrap_err();
     assert!(e.message.contains("moved since"), "{}", e.message);
@@ -332,7 +332,7 @@ async fn an_undo_that_would_overwrite_a_changed_file_stops_and_says_why() {
     write(&root, "a.txt", "edited after the merge\n");
 
     let e = r
-        .undo(&point.backup, &point.after, point.mode)
+        .undo(&point.backup, &point.branch, &point.after, point.mode)
         .await
         .unwrap_err();
     assert_eq!(e.kind, ErrorKind::LocalChangesWouldBeOverwritten);
@@ -360,7 +360,7 @@ async fn a_rebase_can_be_undone() {
     let point = r.undo_finish(mark, UndoMode::Keep).await.unwrap();
     assert_ne!(head(&r).await, before);
 
-    r.undo(&point.backup, &point.after, point.mode)
+    r.undo(&point.backup, &point.branch, &point.after, point.mode)
         .await
         .unwrap();
     assert_eq!(head(&r).await, before);
@@ -387,7 +387,7 @@ async fn a_hard_reset_is_undone_with_the_uncommitted_work_it_threw_away() {
     assert_eq!(point.mode, UndoMode::Keep);
     assert!(!root.join("b.txt").exists());
 
-    r.undo(&point.backup, &point.after, point.mode)
+    r.undo(&point.backup, &point.branch, &point.after, point.mode)
         .await
         .unwrap();
     assert_eq!(head(&r).await, before);
@@ -412,7 +412,7 @@ async fn a_hard_reset_to_where_you_are_still_brings_back_what_it_discarded() {
         .unwrap()
         .expect("the discarded work is worth an undo");
     assert_eq!(read(&root, "a.txt"), "one\ntwo\nthree\n");
-    r.undo(&point.backup, &point.after, point.mode)
+    r.undo(&point.backup, &point.branch, &point.after, point.mode)
         .await
         .unwrap();
     assert_eq!(read(&root, "a.txt"), "unsaved work\n");
@@ -436,11 +436,81 @@ async fn soft_and_mixed_resets_are_undone_without_touching_the_files() {
             "untouched\n",
             "{mode:?} kept the file"
         );
-        r.undo(&point.backup, &point.after, point.mode)
+        r.undo(&point.backup, &point.branch, &point.after, point.mode)
             .await
             .unwrap();
         assert_eq!(head(&r).await, before, "{mode:?}");
         let st = r.status().await.unwrap();
         assert!(st.files.is_empty(), "{mode:?}: {:?}", st.files);
     }
+}
+
+#[tokio::test]
+async fn anything_staged_stops_a_merge_that_makes_a_merge_commit_but_not_a_fast_forward() {
+    let g = git();
+    let (_d, root) = new_repo(&g).await;
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+    two_branches(&r).await;
+    // b.txt is a file the merge doesn't touch.
+    write(&root, "b.txt", "staged, unrelated\n");
+    r.stage(&["b.txt".to_string()]).await.unwrap();
+
+    let ff = r
+        .integrate_preview("feature", IntegrateKind::Merge)
+        .await
+        .unwrap();
+    assert!(ff.fast_forward);
+    assert!(ff.blocked_by.is_empty(), "{:?}", ff.blocked_by);
+
+    // Once main has a commit of its own, the merge needs a merge commit, and Git refuses.
+    r.git.read(r.path, ["stash", "push", "-q"]).await.unwrap();
+    commit(&r, "c.txt", "main's own\n", "main: c").await;
+    r.git.read(r.path, ["stash", "pop", "-q"]).await.unwrap();
+    r.stage(&["b.txt".to_string()]).await.unwrap();
+    let p = r
+        .integrate_preview("feature", IntegrateKind::Merge)
+        .await
+        .unwrap();
+    assert!(!p.fast_forward);
+    assert_eq!(p.blocked_by, vec!["b.txt"]);
+    assert!(r.merge("feature").await.is_err(), "and Git does refuse it");
+}
+
+#[tokio::test]
+async fn an_undo_never_moves_a_different_branch_that_sits_on_the_same_commit() {
+    let g = git();
+    let (_d, root) = new_repo(&g).await;
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+    two_branches(&r).await;
+    let mark = r
+        .undo_mark(UndoOp::Merge, "the merge of feature")
+        .await
+        .unwrap();
+    r.merge("feature").await.unwrap();
+    let point = r.undo_finish(mark, UndoMode::Keep).await.unwrap();
+
+    r.branch_create("copy", None, true).await.unwrap();
+    let e = r
+        .undo(&point.backup, &point.branch, &point.after, point.mode)
+        .await
+        .unwrap_err();
+    assert!(
+        e.message.contains("You're on copy now, not main"),
+        "{}",
+        e.message
+    );
+    assert_eq!(head(&r).await, point.after, "copy wasn't moved");
+
+    // Back on main, the same undo works.
+    r.branch_switch("main").await.unwrap();
+    r.undo(&point.backup, &point.branch, &point.after, point.mode)
+        .await
+        .unwrap();
+    assert_eq!(head(&r).await, point.before);
 }

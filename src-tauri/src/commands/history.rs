@@ -120,6 +120,7 @@ pub async fn undo_operation(
     state: State<'_, AppState>,
     id: i64,
     backup: String,
+    branch: String,
     after: String,
     mode: UndoMode,
     confirmed: bool,
@@ -128,7 +129,7 @@ pub async fn undo_operation(
     let lock = state.repo_lock(id);
     let _g = lock.lock().await;
     repo!(state, id, git, root, r);
-    r.undo(&backup, &after, mode).await
+    r.undo(&backup, &branch, &after, mode).await
 }
 
 /// Rewrites the current branch's history; the UI must confirm first.

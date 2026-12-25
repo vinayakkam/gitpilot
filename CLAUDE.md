@@ -420,12 +420,12 @@ Key decisions:
 - Undo (0.8.9, `git/undo.rs`): pull, merge, rebase and cherry-pick call `undo_mark` (a backup under
   `refs/gitpilot/backups/`) before they run and `undo_finish` after, which returns an `UndoPoint` only if the branch
   moved and the operation finished, and deletes the backup if it didn't move. Reset reuses `reset_to`'s own backup
-  (`reset_undoable`). `undo_operation` needs `confirmed`, refuses unless HEAD is still the point's `after` (anything
-  since would be lost; that is Recover's job), backs up where the branch is first, and moves with `reset --keep`
+  (`reset_undoable`). `undo_operation` needs `confirmed`, refuses unless the current branch is the point's branch and
+  HEAD is still its `after` (anything since would be lost; that is Recover's job), backs up where the branch is first, and moves with `reset --keep`
   (never `--hard`; soft/mixed resets are undone with soft/mixed), then re-applies a hard reset's saved wip. The Undo
   toast shows whatever the success-notification setting: it is the way back. The phone's pull offers no Undo.
 - Merge/rebase preview (0.8.9, `git/preview.rs`): reads only. Conflicts come from `git merge-tree --write-tree
-  --name-only` (Git 2.38+); `conflicts: None` means "couldn't check" and must never be shown as "no conflicts". The
+  --name-only` (Git 2.38+); anything staged blocks a merge that isn't a fast-forward, as Git refuses it; `conflicts: None` means "couldn't check" and must never be shown as "no conflicts". The
   Merge/Rebase button stays off while the preview is missing, stale (another branch) or says Git would refuse.
 - Release notes may carry pictures: `<img>` lines in a `CHANGELOG.md` section go to the GitHub release body as they
   are, and `plainNotes` / `parseNotes` drop image-only lines (older versions would show them as text). Pictures live in
