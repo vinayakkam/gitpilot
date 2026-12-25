@@ -185,9 +185,16 @@ impl Repo<'_> {
         let _ = self.undo_finish(mark, UndoMode::Keep).await;
     }
 
-    /// Puts the branch back where `backup` saved it, if the branch is still at `after`.
+    /// Puts `branch` back where `backup` saved it, if it is still the current branch and still at
+    /// `after`.
     /// Returns the backup of where it was, which Recover lists, so this can be undone too.
-    pub async fn undo(&self, backup: &str, after: &str, mode: UndoMode) -> AppResult<Backup> {
+    pub async fn undo(
+        &self,
+        backup: &str,
+        branch: &str,
+        after: &str,
+        mode: UndoMode,
+    ) -> AppResult<Backup> {
         let after = v::commit_hash(after)?;
         let saved = self
             .backups()
@@ -205,15 +212,26 @@ impl Repo<'_> {
                 "Finish or abort the merge, rebase or cherry-pick in progress first.",
             ));
         }
-        let head = self.head_commit().await.unwrap_or_default();
+        // The same branch, not just the same commit: a branch made at that commit since would
+        // otherwise be the one moved back.
+        let current = st.branch.head.clone().unwrap_or_else(|| "HEAD".into());
+        if current != branch {
+            return Err(AppError::invalid(format!(
+                "You're on {current} now, not {branch}. Switch back to {branch} to undo there, or use Branches → Recover."
+            )));
+        }
+        let Some(head) = self.head_commit().await else {
+            return Err(AppError::invalid(
+                "The branch has no commit now, so there's nothing to undo from here. Branches → Recover lists the saved points.",
+            ));
+        };
         if !head.starts_with(after) && !after.starts_with(head.as_str()) {
             return Err(AppError::invalid(
                 "The branch has moved since then (a new commit or another operation), so undoing would lose that too. To go back anyway, use Branches → Recover.",
             ));
         }
-        let branch = st.branch.head.clone().unwrap_or_else(|| "HEAD".into());
         let now = self
-            .backup_at(&format!("before undo on {branch}"), "HEAD", false)
+            .backup_at(&format!("before undo on {current}"), "HEAD", false)
             .await?;
         let moved = self
             .git

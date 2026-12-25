@@ -142,8 +142,8 @@ export function IntegratePreviewPanel({
       {p.blockedBy.length > 0 && (
         <div>
           <Line icon={<CircleX size={15} />} tone="text-danger">
-            Git won't start while {kind === "merge" ? "these files have changes it would overwrite" : "you have uncommitted changes"}. Commit or stash them
-            first:
+            Git won't start while {kind === "merge" ? "these files have uncommitted changes it would overwrite or have to put in the merge commit" : "you have uncommitted changes"}.
+            Commit or stash them first:
           </Line>
           <ul className="mt-1 ml-6 flex flex-col gap-0.5">
             {p.blockedBy.slice(0, 10).map((f) => (

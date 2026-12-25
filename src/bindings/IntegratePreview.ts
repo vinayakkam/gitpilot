@@ -45,6 +45,7 @@ files: number,
 conflicts: Array<string> | null, 
 /**
  * Uncommitted changes Git would refuse to work over: for a merge, changed files the merge
- * also changes; for a rebase, any change to a tracked file.
+ * also changes, plus every staged file unless it is a fast-forward (Git won't record them
+ * in a merge commit); for a rebase, any change to a tracked file.
  */
 blockedBy: Array<string>, };
