@@ -1,6 +1,6 @@
 [package]
 name = "gitpilot"
-version = "0.8.8"
+version = "0.8.9"
 description = "GitPilot — a desktop Git manager"
 authors = ["OLIT Technologies"]
 license = "MIT"

@@ -10,6 +10,7 @@ pub mod explore;
 pub mod lfs;
 pub mod locate;
 pub mod log;
+pub mod preview;
 pub mod pulls;
 pub mod redact;
 pub mod reflog;
@@ -22,6 +23,7 @@ pub mod status;
 pub mod submodules;
 pub mod timeline;
 pub mod tree;
+pub mod undo;
 pub mod validate;
 pub mod worktrees;
 

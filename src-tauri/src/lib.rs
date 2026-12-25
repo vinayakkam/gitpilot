@@ -121,6 +121,8 @@ pub fn run() {
             commands::history::commit_revert,
             commands::history::commit_cherry_pick,
             commands::history::branch_merge,
+            commands::history::integrate_preview,
+            commands::history::undo_operation,
             commands::history::branch_rebase,
             commands::history::sequence_run,
             commands::history::file_blame,

@@ -108,10 +108,13 @@ interface ConfirmProps {
   danger?: boolean;
   /** Requires ticking a checkbox with this text before confirming. */
   acknowledge?: string;
+  /** Keeps the confirm button disabled, e.g. while a preview says the action can't run. */
+  confirmDisabled?: boolean;
+  width?: number;
   onConfirm: () => Promise<unknown> | void;
 }
 
-export function ConfirmDialog({ open, onClose, title, children, confirmLabel, danger, acknowledge, onConfirm }: ConfirmProps) {
+export function ConfirmDialog({ open, onClose, title, children, confirmLabel, danger, acknowledge, confirmDisabled, width, onConfirm }: ConfirmProps) {
   const [busy, setBusy] = useState(false);
   const [ack, setAck] = useState(false);
   useEffect(() => {
@@ -128,11 +131,12 @@ export function ConfirmDialog({ open, onClose, title, children, confirmLabel, da
       setBusy(false);
     }
   };
-  const blocked = Boolean(acknowledge) && !ack;
+  const blocked = (Boolean(acknowledge) && !ack) || !!confirmDisabled;
   return (
     <Dialog
       open={open}
       onClose={onClose}
+      width={width}
       title={title}
       busy={busy}
       onSubmit={() => !blocked && run()}

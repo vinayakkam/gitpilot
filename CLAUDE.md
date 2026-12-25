@@ -60,6 +60,7 @@ React UI ──invoke()──▶ Tauri commands (src-tauri/src/commands/*) ─�
   (conflict blocks, interactive rebase, reset, backups), `eol.rs` (line-ending guard),
   `pulls.rs` (checking out GitHub pull requests), `assist.rs` (diffs and commit lists sent to AI),
   `reflog.rs` (Recover: HEAD reflog with lost commits marked),
+  `preview.rs` (what a merge or rebase will do, before it runs), `undo.rs` (undo the last pull/merge/rebase/cherry-pick/reset),
   `signing.rs` (signing config, allowed signers, signature status), `lfs.rs` (Git LFS),
   `submodules.rs`, `worktrees.rs`,
   `tree.rs` (one folder of the working tree at a time, for the file explorer),
@@ -226,7 +227,8 @@ per-file timeline, Antigravity) is unit/integration/component-tested but has not
 the real app or against real hardware — see Known issues #17. 0.8.5 (installing the coding tools,
 their MCP servers, `gitpilot mcp`): command shapes, installs and the MCP handshake were run against
 the real tools on Linux in throwaway homes and npm prefixes, and the Rust suite passed on Windows CI;
-not clicked through in the app, and not used on a real Windows machine — see Known issues #22.
+not clicked through in the app, and not used on a real Windows machine — see Known issues #22. 0.8.9 (merge/rebase preview, Undo the last operation)
+was run in the real interface against the real git layer on a demo repository, not in the installed app — see #27.
 
 Environment notes: `cargo test`/`cargo clippy` rebuild `target/debug/gitpilot` in dev-server mode (it
 loads http://localhost:1420), so for manual runs use `npm run tauri dev` or a `tauri build` output.
@@ -415,6 +417,19 @@ Key decisions:
 - A dialog opened from a menu must live outside the menu, which unmounts when it closes (`useBranchSwitch`).
 - Antigravity 2's "Antigravity" is the agent hub, not an editor: `editors::is_agent_hub` (an `app.asar` without
   `resources/app/product.json`) keeps it out of editor detection; the IDE is "Antigravity IDE".
+- Undo (0.8.9, `git/undo.rs`): pull, merge, rebase and cherry-pick call `undo_mark` (a backup under
+  `refs/gitpilot/backups/`) before they run and `undo_finish` after, which returns an `UndoPoint` only if the branch
+  moved and the operation finished, and deletes the backup if it didn't move. Reset reuses `reset_to`'s own backup
+  (`reset_undoable`). `undo_operation` needs `confirmed`, refuses unless HEAD is still the point's `after` (anything
+  since would be lost; that is Recover's job), backs up where the branch is first, and moves with `reset --keep`
+  (never `--hard`; soft/mixed resets are undone with soft/mixed), then re-applies a hard reset's saved wip. The Undo
+  toast shows whatever the success-notification setting: it is the way back. The phone's pull offers no Undo.
+- Merge/rebase preview (0.8.9, `git/preview.rs`): reads only. Conflicts come from `git merge-tree --write-tree
+  --name-only` (Git 2.38+); `conflicts: None` means "couldn't check" and must never be shown as "no conflicts". The
+  Merge/Rebase button stays off while the preview is missing, stale (another branch) or says Git would refuse.
+- Release notes may carry pictures: `<img>` lines in a `CHANGELOG.md` section go to the GitHub release body as they
+  are, and `plainNotes` / `parseNotes` drop image-only lines (older versions would show them as text). Pictures live in
+  `docs/media/<version>/` and are linked at the tag (`raw.githubusercontent.com/…/v<version>/…`).
 - Test collection is limited to `src/**` and `remote/src/**` in `vite.config.ts`: a git worktree under `.claude/`
   is a second copy of every test file.
 

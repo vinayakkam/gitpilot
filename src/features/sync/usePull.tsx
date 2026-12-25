@@ -5,6 +5,7 @@ import { Checkbox } from "@/components/ui/Field";
 import { Dialog } from "@/components/ui/Dialog";
 import { api } from "@/lib/api";
 import { toAppError } from "@/lib/errors";
+import { useOfferUndo } from "@/features/undo/useOfferUndo";
 import { useStore } from "@/store/AppStore";
 
 type Choice = { kind: "diverged" | "unrelated"; target: string } | null;
@@ -15,7 +16,8 @@ type Choice = { kind: "diverged" | "unrelated"; target: string } | null;
  * pause handled in Changes, not a failure.
  */
 export function usePull() {
-  const { activeRepo, status, run, notify, setSection } = useStore();
+  const { activeRepo, status, settings, run, notify, setSection } = useStore();
+  const offerUndo = useOfferUndo();
   const [choice, setChoice] = useState<Choice>(null);
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -25,12 +27,11 @@ export function usePull() {
     async (options: PullOptions | null): Promise<boolean> => {
       if (!activeRepo) return false;
       const linking = !status?.branch.upstream && !!status?.remoteTwin;
+      const success = linking ? `Pulled from ${target} and linked ${status?.branch.head} to it` : "Pulled latest changes";
       try {
-        await run("Pull", () => api.pull(activeRepo.id, options), {
-          rethrow: true,
-          quiet: true,
-          success: linking ? `Pulled from ${target} and linked ${status?.branch.head} to it` : "Pulled latest changes",
-        });
+        const point = await run("Pull", () => api.pull(activeRepo.id, options), { rethrow: true, quiet: true });
+        if (point) offerUndo(activeRepo.id, point, success);
+        else if (settings?.successNotifications !== false) notify({ tone: "success", title: point === null && !linking && !status?.branch.unborn ? "Already up to date" : success });
         return true;
       } catch (e) {
         const err = toAppError(e);
@@ -45,7 +46,7 @@ export function usePull() {
         return false;
       }
     },
-    [activeRepo, status, target, run, notify, setSection],
+    [activeRepo, status, settings, target, run, notify, setSection, offerUndo],
   );
 
   const pull = useCallback(() => attempt(null), [attempt]);

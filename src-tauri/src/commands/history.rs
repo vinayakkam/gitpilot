@@ -5,7 +5,9 @@ use super::ctx;
 use crate::error::AppResult;
 use crate::git::diff::FileDiff;
 use crate::git::log::{CommitDetail, LogPage, LogQuery};
+use crate::git::preview::{IntegrateKind, IntegratePreview};
 use crate::git::repo::SequenceAction;
+use crate::git::undo::{UndoMode, UndoOp, UndoPoint};
 use crate::git::Repo;
 use crate::state::AppState;
 
@@ -50,19 +52,83 @@ pub async fn commit_cherry_pick(
     state: State<'_, AppState>,
     id: i64,
     hash: String,
-) -> AppResult<()> {
+) -> AppResult<Option<UndoPoint>> {
     let lock = state.repo_lock(id);
     let _g = lock.lock().await;
     repo!(state, id, git, root, r);
-    r.cherry_pick(&hash).await
+    let mark = r
+        .undo_mark(
+            UndoOp::CherryPick,
+            &format!("the cherry-pick of {}", short(&hash)),
+        )
+        .await?;
+    finish(&r, mark, r.cherry_pick(&hash).await).await
+}
+
+/// After an operation that moves the branch: the undo point when it finished, the error (with
+/// the mark's backup dropped if nothing moved) when it didn't.
+pub(crate) async fn finish(
+    r: &Repo<'_>,
+    mark: Option<crate::git::undo::UndoMark>,
+    done: AppResult<()>,
+) -> AppResult<Option<UndoPoint>> {
+    match done {
+        Ok(()) => Ok(r.undo_finish(mark, UndoMode::Keep).await),
+        Err(e) => {
+            r.undo_abandon(mark).await;
+            Err(e)
+        }
+    }
+}
+
+fn short(hash: &str) -> &str {
+    hash.get(..7).unwrap_or(hash)
 }
 
 #[tauri::command]
-pub async fn branch_merge(state: State<'_, AppState>, id: i64, branch: String) -> AppResult<()> {
+pub async fn branch_merge(
+    state: State<'_, AppState>,
+    id: i64,
+    branch: String,
+) -> AppResult<Option<UndoPoint>> {
     let lock = state.repo_lock(id);
     let _g = lock.lock().await;
     repo!(state, id, git, root, r);
-    r.merge(&branch).await
+    let mark = r
+        .undo_mark(UndoOp::Merge, &format!("the merge of {branch}"))
+        .await?;
+    finish(&r, mark, r.merge(&branch).await).await
+}
+
+/// What merging `other` in, or rebasing onto it, would do. Reads only.
+#[tauri::command]
+pub async fn integrate_preview(
+    state: State<'_, AppState>,
+    id: i64,
+    other: String,
+    kind: IntegrateKind,
+) -> AppResult<IntegratePreview> {
+    repo!(state, id, git, root, r);
+    r.integrate_preview(&other, kind).await
+}
+
+/// Puts the branch back where an operation found it, if it is still where the operation left
+/// it. Moves the branch (with the files, for a merge, pull, rebase or hard reset), so the UI
+/// confirms first.
+#[tauri::command]
+pub async fn undo_operation(
+    state: State<'_, AppState>,
+    id: i64,
+    backup: String,
+    after: String,
+    mode: UndoMode,
+    confirmed: bool,
+) -> AppResult<crate::git::rewrite::Backup> {
+    require_confirmation(confirmed)?;
+    let lock = state.repo_lock(id);
+    let _g = lock.lock().await;
+    repo!(state, id, git, root, r);
+    r.undo(&backup, &after, mode).await
 }
 
 /// Rewrites the current branch's history; the UI must confirm first.
@@ -72,12 +138,15 @@ pub async fn branch_rebase(
     id: i64,
     onto: String,
     confirmed: bool,
-) -> AppResult<()> {
+) -> AppResult<Option<UndoPoint>> {
     require_confirmation(confirmed)?;
     let lock = state.repo_lock(id);
     let _g = lock.lock().await;
     repo!(state, id, git, root, r);
-    r.rebase(&onto).await
+    let mark = r
+        .undo_mark(UndoOp::Rebase, &format!("the rebase onto {onto}"))
+        .await?;
+    finish(&r, mark, r.rebase(&onto).await).await
 }
 
 /// Continue / skip / abort the operation in progress. Abort and skip discard work, so they need confirmation.
@@ -216,14 +285,14 @@ pub async fn branch_reset(
     target: String,
     mode: crate::git::rewrite::ResetMode,
     confirmed: bool,
-) -> AppResult<crate::git::rewrite::Backup> {
+) -> AppResult<Option<UndoPoint>> {
     if mode == crate::git::rewrite::ResetMode::Hard {
         require_confirmation(confirmed)?;
     }
     let lock = state.repo_lock(id);
     let _g = lock.lock().await;
     repo!(state, id, git, root, r);
-    r.reset_to(&target, mode).await
+    r.reset_undoable(&target, mode).await
 }
 
 /// Where HEAD pointed recently (newest first), with commits no branch keeps marked as lost.

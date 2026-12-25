@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.8.9 — 2026-12-25
+
+See what a merge or rebase will do before it runs, and undo it afterwards with one click.
+
+### Merge and rebase preview
+
+<img src="https://raw.githubusercontent.com/vinayakkam/gitpilot/v0.8.9/docs/media/0.8.9/merge-preview.jpg" alt="Merge feature/search into main: three commits come in from feature/search and main has two of its own, so Git makes a merge commit; the three commits are listed with their authors; one file, README.md, changed on both sides and will likely conflict" width="560">
+
+- **The question says what will happen.** Merge and Rebase in Branches now list the commits that
+  come in (or, for a rebase, the commits that get replayed), say whether it is a fast-forward or
+  makes a merge commit, and count the files that change.
+- **Files that will likely conflict are named first.** GitPilot merges the two branches in memory,
+  without touching your files, and lists the files changed on both sides in ways Git can't combine.
+  For a rebase that is the end result, so it says "may conflict". Needs Git 2.38 or newer; older
+  Git says the check couldn't run rather than promising no conflicts.
+- **It won't start what Git would refuse.** Uncommitted changes in files a merge would change, any
+  uncommitted change before a rebase, branches with no shared history, or nothing to bring in at
+  all: the preview says so and the Merge or Rebase button stays off.
+
+<img src="https://raw.githubusercontent.com/vinayakkam/gitpilot/v0.8.9/docs/media/0.8.9/rebase-refused.jpg" alt="Rebase main onto feature/search: two commits are replayed on top of three, README.md may conflict, and Git won't start while src/session.ts has uncommitted changes, so the Rebase button is off" width="560">
+
+### Undo the last operation
+
+<img src="https://raw.githubusercontent.com/vinayakkam/gitpilot/v0.8.9/docs/media/0.8.9/undo-toast.jpg" alt="A message: Merged fix/login-timeout into main. Changed your mind? Undo puts main back where it was. With an Undo button" width="380">
+<img src="https://raw.githubusercontent.com/vinayakkam/gitpilot/v0.8.9/docs/media/0.8.9/undo-confirm.jpg" alt="Undo the merge of fix/login-timeout? main goes back to where it was before; the 2 commits the merge brought in leave main and are still on the branch you merged; uncommitted changes in other files stay" width="440">
+
+- **Undo, right in the message.** After a pull, merge, rebase, cherry-pick or reset, the message
+  that says it worked has an Undo button. It shows even when success messages are turned off.
+- **It asks first, and says what comes back**: "The 2 commits the merge brought in leave main;
+  they're still on the branch you merged." If the branch matches its remote, it warns that the
+  change may already be pushed, and that undoing it changes only this computer.
+- **Your other work stays.** Undo moves the branch back the way `git reset --keep` does: changes
+  in other files are kept, and if a file you changed since would be overwritten, it stops and
+  says so. Undoing a hard reset also brings back the uncommitted work the reset discarded.
+- **It only undoes the last thing.** If you've committed or done something else since, Undo refuses
+  rather than throw that away too, and points you to Branches → Recover.
+- **Undo can be undone.** Where the branch was before the operation, and where it was before the
+  undo, are both saved under Branches → Recover. A pull that was already up to date leaves nothing
+  behind there.
+
+### Checks
+- Rust: 413 unit tests, 99 integration tests (13 new, on real temporary repositories: previews,
+  undoing merges, rebases and every kind of reset, refusing when the branch moved or a file would
+  be overwritten). Frontend: 365 tests (16 new). Typecheck, lint, `cargo fmt`, clippy clean.
+- Run in the real interface against GitPilot's real git code on a demo repository: merge preview
+  with a conflict, a clean merge, Undo, a refused rebase, and a hard reset with uncommitted work
+  undone. Not yet clicked through in the installed desktop app.
+
 ## 0.8.8 — 2026-12-24
 
 Token burner does things now: say what you want, and a pointer does it with GitPilot's own buttons.

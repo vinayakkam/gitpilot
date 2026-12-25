@@ -9,6 +9,8 @@ type Block = { kind: "heading"; text: string } | { kind: "list"; items: string[]
 
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+/;
 const TABLE_RULE = /^\s*\|?\s*:?-{2,}/;
+/** A line that is only a picture (`<img …>`, `![alt](url)`): meant for the GitHub release page. */
+const IMAGE_LINE = /^\s*(?:<img\b[^>]*>|!\[[^\]]*\]\([^)]*\))\s*$/i;
 
 /** Splits notes into headings, bullet lists, tables and paragraphs. */
 export function parseNotes(src: string): Block[] {
@@ -23,7 +25,7 @@ export function parseNotes(src: string): Block[] {
     const raw = lines[i] ?? "";
     const line = raw.trim();
     const next = (lines[i + 1] ?? "").trim();
-    if (!line) {
+    if (!line || IMAGE_LINE.test(line)) {
       flush();
       continue;
     }

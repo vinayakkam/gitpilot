@@ -98,9 +98,9 @@ rather than against their documentation.
 
 Moved here from 0.7.0, which became remote control.
 
-- Undo the last operation (pull, merge, rebase, reset, cherry-pick) from a toast, with a confirmation first.
+- Undo the last operation (pull, merge, rebase, reset, cherry-pick) from a toast, with a confirmation first. **Done in 0.8.9.**
 - Bisect, guided: mark commits "good" or "bad" to find the one that broke something, with plain explanations and Stop.
-- Preview before merge or rebase: which commits will come in, which files may conflict.
+- Preview before merge or rebase: which commits will come in, which files may conflict. **Done in 0.8.9.**
 - Conflict resolver: a three-way view (base, yours, theirs).
 - Stashes: see what a stash contains, and apply a single file from it.
 
@@ -183,6 +183,16 @@ able to get from "nothing installed" to "my agent can see my repositories" witho
 
 The four rules in CLAUDE.md for `extend.rs` stay as they are: a package manager with a fixed argument
 vector, each tool's own `mcp add`, look where installers put things, and a report for every step.
+
+## 0.8.9: look before you merge, and undo — **done**
+
+The two items picked from "Safety and understanding" above (the user's choice, 2026-12-25):
+- Merge and rebase preview: the commits, fast-forward or merge commit, files that will likely conflict
+  (`git merge-tree --write-tree`, nothing touched), and what Git would refuse to start over.
+- Undo the last pull, merge, rebase, cherry-pick or reset from the success message, after a confirmation,
+  only while nothing has happened since, and always with a backup under Recover.
+
+Still open from that list: guided bisect, a three-way conflict view, stash contents.
 
 ## 0.9.0: feature freeze, release candidate
 

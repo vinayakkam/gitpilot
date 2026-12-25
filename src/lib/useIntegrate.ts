@@ -1,17 +1,24 @@
 import { useCallback } from "react";
+import type { UndoPoint } from "@/bindings/UndoPoint";
+import { useOfferUndo } from "@/features/undo/useOfferUndo";
 import { toAppError } from "@/lib/errors";
 import { useStore } from "@/store/AppStore";
 
 /**
  * Runs merge / rebase / cherry-pick / revert / continue. When Git stops for conflicts that is an
- * expected pause, not a failure: we say so and take the user to Changes to resolve them.
+ * expected pause, not a failure: we say so and take the user to Changes to resolve them. When the
+ * operation hands back an undo point, the success toast carries an Undo button.
  */
 export function useIntegrate() {
-  const { run, notify, setSection } = useStore();
+  const { activeRepo, settings, run, notify, setSection } = useStore();
+  const offerUndo = useOfferUndo();
   return useCallback(
-    async (label: string, fn: () => Promise<void>, success: string) => {
+    async (label: string, fn: () => Promise<UndoPoint | null | void>, success: string) => {
+      const repoId = activeRepo?.id;
       try {
-        await run(label, fn, { rethrow: true, quiet: true, success });
+        const out = await run(label, fn, { rethrow: true, quiet: true });
+        if (out && repoId != null) offerUndo(repoId, out, success);
+        else if (settings?.successNotifications !== false) notify({ tone: "success", title: success });
         return true;
       } catch (e) {
         const err = toAppError(e);
@@ -24,6 +31,6 @@ export function useIntegrate() {
         return false;
       }
     },
-    [run, notify, setSection],
+    [activeRepo, settings, run, notify, setSection, offerUndo],
   );
 }
