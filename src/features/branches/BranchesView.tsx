@@ -34,6 +34,8 @@ import { toAppError } from "@/lib/errors";
 import { plural, relativeTime } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 import { TagsSection } from "./TagsSection";
+import { IntegratePreviewPanel } from "./IntegratePreviewPanel";
+import { previewBlocks } from "./integratePreview";
 import { RecoverSection } from "./RecoverSection";
 import { WorktreesSection } from "./WorktreesSection";
 import { CompareFilesDialog, type CompareTarget } from "@/features/compare/CompareFilesDialog";
@@ -78,6 +80,15 @@ export function BranchesView() {
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; items: MenuItem[] } | null>(null);
   const { request: switchTo, dialog: switchDialog } = useBranchSwitch();
   const integrate = useIntegrate();
+  const integrating = pending?.kind === "merge" || pending?.kind === "rebase" ? pending : null;
+  const preview = useAsync(
+    () => api.integratePreview(id!, integrating!.b.name, integrating!.kind),
+    [id, integrating?.kind, integrating?.b.name, revision],
+    id != null && integrating != null,
+  );
+  // The button waits for the preview and stays off when it says Git would refuse. If the preview itself fails, the
+  // merge or rebase still works as it did before there was one.
+  const previewFresh = preview.data && integrating && preview.data.kind === integrating.kind && preview.data.other === integrating.b.name ? preview.data : null;
 
   const { local, remote } = useMemo(() => {
     const all = branches.data ?? [];
@@ -301,17 +312,18 @@ export function BranchesView() {
         onClose={() => setPending(null)}
         title={`Merge ${pending?.kind === "merge" ? pending.b.name : ""} into ${current ?? ""}?`}
         confirmLabel="Merge"
+        width={560}
+        confirmDisabled={previewFresh ? previewBlocks(previewFresh) : !preview.error}
         onConfirm={async () => {
           if (pending?.kind !== "merge") return;
           const b = pending.b;
           await integrate("Merge", () => api.branchMerge(id, b.name), `Merged ${b.name} into ${current}`);
         }}
       >
-        <p>
-          Brings the commits from <span className="font-mono">{pending?.kind === "merge" ? pending.b.name : ""}</span> into{" "}
-          <span className="font-mono">{current}</span>. Git fast-forwards when it can, otherwise it creates a merge commit. If both branches
-          changed the same lines, Git stops so you can resolve the conflicts, or abort.
-        </p>
+        {pending?.kind === "merge" && (
+          <IntegratePreviewPanel preview={preview.data} loading={preview.loading} error={preview.error} kind="merge" other={pending.b.name} />
+        )}
+        <p className="mt-3 text-sm">Afterwards, Undo in the message that appears puts {current} back as it is now.</p>
       </ConfirmDialog>
 
       <ConfirmDialog
@@ -320,6 +332,8 @@ export function BranchesView() {
         danger
         title={`Rebase ${current ?? ""} onto ${pending?.kind === "rebase" ? pending.b.name : ""}?`}
         confirmLabel="Rebase"
+        width={560}
+        confirmDisabled={previewFresh ? previewBlocks(previewFresh) : !preview.error}
         acknowledge={status?.branch.upstream ? `I understand ${current} will need a force push afterwards` : undefined}
         onConfirm={async () => {
           if (pending?.kind !== "rebase") return;
@@ -327,10 +341,11 @@ export function BranchesView() {
           await integrate("Rebase", () => api.branchRebase(id, b.name), `Rebased ${current} onto ${b.name}`);
         }}
       >
-        <p>
-          Replays the commits on <span className="font-mono">{current}</span> on top of{" "}
-          <span className="font-mono">{pending?.kind === "rebase" ? pending.b.name : ""}</span>, creating new commits with new ids. This rewrites
-          the history of <span className="font-mono">{current}</span>; <span className="font-mono">{pending?.kind === "rebase" ? pending.b.name : ""}</span> isn't changed.
+        {pending?.kind === "rebase" && (
+          <IntegratePreviewPanel preview={preview.data} loading={preview.loading} error={preview.error} kind="rebase" other={pending.b.name} />
+        )}
+        <p className="mt-3">
+          This rewrites the history of <span className="font-mono">{current}</span>; <span className="font-mono">{pending?.kind === "rebase" ? pending.b.name : ""}</span> isn't changed.
         </p>
         {status?.branch.upstream && (
           <p className="mt-2 text-warning">
@@ -338,7 +353,7 @@ export function BranchesView() {
             branch.
           </p>
         )}
-        <p className="mt-2">Commit or stash your uncommitted changes first. If a commit conflicts, Git pauses; you can resolve it, skip it, or abort to get your branch back exactly as it was.</p>
+        <p className="mt-2">If a commit conflicts, Git pauses; you can resolve it, skip it, or abort to get your branch back exactly as it was. Once it's done, Undo puts it back too.</p>
       </ConfirmDialog>
     </div>
   );

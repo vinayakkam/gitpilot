@@ -5,6 +5,7 @@ import { cx } from "@/components/ui/cx";
 import { Dialog } from "@/components/ui/Dialog";
 import { Checkbox } from "@/components/ui/Field";
 import { api } from "@/lib/api";
+import { useOfferUndo } from "@/features/undo/useOfferUndo";
 import { useStore } from "@/store/AppStore";
 
 const MODES: { value: ResetMode; title: string; body: string }[] = [
@@ -16,6 +17,7 @@ const MODES: { value: ResetMode; title: string; body: string }[] = [
 /** Moves the current branch to a commit. A backup is always saved first (Branches → Recover). */
 export function ResetDialog({ target, onClose }: { target: { hash: string; label: string } | null; onClose: () => void }) {
   const { activeRepo, status, run, notify } = useStore();
+  const offerUndo = useOfferUndo();
   const [mode, setMode] = useState<ResetMode>("mixed");
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -30,12 +32,13 @@ export function ResetDialog({ target, onClose }: { target: { hash: string; label
   const go = async () => {
     if (!activeRepo || !target || (mode === "hard" && !ack)) return;
     setBusy(true);
-    const b = await run("Reset", () => api.branchReset(activeRepo.id, target.hash, mode));
+    const point = await run("Reset", () => api.branchReset(activeRepo.id, target.hash, mode));
     setBusy(false);
-    if (b) {
-      notify({ tone: "success", title: `Reset ${branch} to ${target.hash.slice(0, 7)}`, body: "A backup of the previous state is under Branches → Recover." });
-      onClose();
-    }
+    if (point === undefined) return; // failed; run() reported it
+    const title = `Reset ${branch} to ${target.hash.slice(0, 7)}`;
+    if (point) offerUndo(activeRepo.id, point, title);
+    else notify({ tone: "success", title, body: "A backup of the previous state is under Branches → Recover." });
+    onClose();
   };
 
   return (

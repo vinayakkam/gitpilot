@@ -3,6 +3,7 @@ import { FolderSearch, Trash2 } from "lucide-react";
 import { RepoToolbar } from "@/components/layout/RepoToolbar";
 import { SECTIONS, Sidebar } from "@/components/layout/Sidebar";
 import { Toaster } from "@/components/layout/Toaster";
+import { UndoDialog } from "@/features/undo/UndoDialog";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, ErrorNotice } from "@/components/ui/Misc";
 import { Spinner } from "@/components/ui/Spinner";
@@ -145,6 +146,7 @@ function Shell() {
       <UpdateDialog />
       <TokenBurner />
       <Toaster />
+      <UndoDialog />
       <TitleTooltips />
       <RemoteApprovals />
     </div>

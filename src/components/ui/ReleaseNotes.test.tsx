@@ -45,6 +45,16 @@ describe("release notes", () => {
     expect(screen.getByText("No lead sentence here").tagName).toBe("LI");
   });
 
+  it("leaves out pictures, which are for the release page, in both forms", () => {
+    const withPictures = `### Undo\n\n<img src="https://raw.githubusercontent.com/o/r/v1/docs/media/1/undo.jpg" alt="The Undo button" width="460">\n\n![Merge](https://example.com/m.jpg)\n\n- **Undo.** It asks first.`;
+    const plain: string = plainNotes(withPictures);
+    expect(plain).toBe("Undo\n• Undo. It asks first.");
+    expect(parseNotes(withPictures).map((b) => b.kind)).toEqual(["heading", "list"]);
+    expect(parseNotes(plain).map((b) => b.kind)).toEqual(["heading", "list"]);
+    const { container } = render(<ReleaseNotes source={withPictures} />);
+    expect(container.textContent).not.toMatch(/img|raw\.githubusercontent|!\[/);
+  });
+
   it("keeps ordinary paragraphs as paragraphs", () => {
     expect(parseNotes("GitPilot 0.3.1\n\nSmall fixes.").map((b) => b.kind)).toEqual(["para", "para"]);
   });

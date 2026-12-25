@@ -4,7 +4,8 @@
 
 - **Phase:** 6 — reliability and refinement (implemented on Linux and Windows; Windows verified by the user)
 - **Overall:** core Git workflow, branches, remotes, sync, AI provider integration, Claude Code integration and settings are implemented and verified on Linux against real repositories. Linux packages (deb, AppImage) build and launch.
-- **Current working area:** 0.8.8 (session 23, branch `release/0.8.8`, committed, not pushed): Token burner's "say what to do" bar, and fixes to
+- **Current working area:** 0.8.9 (session 24, branch `release/0.8.9`): merge and rebase preview, and Undo for the last
+  pull, merge, rebase, cherry-pick or reset. Before that: 0.8.8 (session 23, released as `v0.8.8`): Token burner's "say what to do" bar, and fixes to
   the toolbar's branch switch and the token burner. Before that: 0.8.7 released (session 22, branch `release/0.8.7`, tag `v0.8.7`; PR left for the user to merge): fun mode scenes for branch
   (highway exit), tag (flag) and stash (box on a shelf) plus milestone fireworks; token burner with burn rate,
   sparkline, per-agent tallies, activity, pause/reset, and Claude Code sessions/subagents named with their model
@@ -103,9 +104,37 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
 - [~] Command line and MCP, 0.8.5: Install it (npm, `--allow-scripts` for the one package; winget for Node.js on Windows), add/remove MCP servers through each tool's own command, Add GitPilot. Command shapes, both installs and the run check were run against the real tools on Linux in throwaway homes/prefixes; unit + component tested; the Rust suite passed on Windows CI for the release. **Not used on a real Windows machine; not clicked through in the app**
 - [~] GitPilot as an MCP server, 0.8.5: `gitpilot mcp` (`mcp.rs`), six read-only tools over stdio. 4 unit + 4 integration tests on a real registry and repository; the built binary registered with the real Claude Code and reported Connected by `claude mcp list`. OpenCode 2.2.5's `mcp list` is broken, so its side was checked only as far as `opencode debug config` reading the entry
 - [~] Token burner, say what to do, 0.8.8: `features/burner` + `token_burner.rs`. 35 frontend tests, 8 Rust tests; run in the real app on Windows (local instructions, live Claude Code plan, pause, Escape twice, fun-mode dialog, a push to a local bare remote). **Voice typing not tried with a real voice; not run on Linux**
+- [x] Merge and rebase preview, 0.8.9: `git/preview.rs` (`integrate_preview`): incoming or replayed commits, fast-forward, files changed, likely conflicts from `git merge-tree --write-tree` (Git 2.38+; `None` on older Git, said so in the UI), and uncommitted changes Git would refuse to work over. `IntegratePreviewPanel` in Branches' Merge and Rebase questions; the button stays off when the preview says Git would refuse or there is nothing to do. 4 integration + 2 unit tests, 9 component tests. Run in the real interface against the real git layer on a demo repository (session 24)
+- [x] Undo the last operation, 0.8.9: `git/undo.rs`. Pull, merge, rebase and cherry-pick save a backup first (`undo_mark`) and return an `UndoPoint` when the branch moved (`undo_finish`; an unmoved branch drops the backup); reset reuses `reset_to`'s own backup (`reset_undoable`). `undo_operation` (confirmed) refuses unless the branch is still where the operation left it, backs the current state up, then `reset --keep` (soft/mixed for those resets) and re-applies a hard reset's saved uncommitted work. Undo button on the success toast (always shown), `UndoDialog` confirms. 9 integration + 1 unit test, 6 component tests. Merge → Undo and hard reset → Undo run in the real interface against the real git layer (session 24). **Not clicked through in the installed desktop app; pull's Undo not run against a real remote**
 - [~] Documentation and release preparation (README, CLAUDE.md, INSTALL.md, CHANGELOG, this file; CI builds installers and releases on tags; update packages are signed, installers are not — no code-signing certificate)
 
 ## Work log
+
+### Session 24 — 2026-12-25 (0.8.9, branch `release/0.8.9`)
+
+- User: "start doing the 0.8.9, test it and finish it with release notes and images". No 0.8.9 plan existed; asked,
+  and the user picked two items from plan.md → 0.8.5 "Safety and understanding": preview before merge or rebase, and
+  undo the last operation.
+- Backend: `git/preview.rs`, `git/undo.rs`; `branch_merge`, `branch_rebase`, `commit_cherry_pick`, `sync_pull` and
+  `branch_reset` now return `Option<UndoPoint>`; new commands `integrate_preview` and `undo_operation` (needs
+  `confirmed`). The remote-control pull (`remote/dispatch.rs`) is unchanged: no Undo from the phone.
+- Frontend: `IntegratePreviewPanel` + `previewBlocks` in Branches; `features/undo` (`undoStore`, `useOfferUndo`,
+  `UndoDialog`, mounted once in `App`); `useIntegrate`, `usePull` and `ResetDialog` offer Undo. `ConfirmDialog` gained
+  `confirmDisabled` and `width`.
+- **Run in the real interface**: the Vite frontend in Playwright's cached Chromium, `invoke()` answered by the real
+  Rust git layer through a throwaway HTTP bridge (`src-tauri/examples/bridge.rs`, deleted afterwards) on a demo
+  repository. Merge preview with a conflict, a clean merge, Undo (main back at its old commit, both backups in
+  Recover), a rebase refused for uncommitted work (button off), and a hard reset with an uncommitted edit undone (commit
+  and edit both back). The run found one bug: the undo question counted the merge commit among "the commits the merge
+  brought in" (fixed with `--no-merges`, regression test added). Pictures in `docs/media/0.8.9/`.
+- Release notes now carry pictures from `CHANGELOG.md` itself: `plainNotes` (latest.json) and `parseNotes` (in-app)
+  drop lines that are only an `<img>` or `![]()`, and a plain heading keeps its first bullet right under it.
+- Checks: Rust 413 unit + 99 integration (13 new in `tests/undo_preview.rs`), vitest 365 (16 new), typecheck, lint,
+  fmt, clippy, `npm run build`. Flaky under load: with the machine busy (load average ~10 on 12 cores), one of
+  `TokenBurner.test.tsx`'s flights sometimes passes its 12 s wait (a different test each time; 0.7–1.8 s alone, same
+  timings on `main`). Three of five full runs passed, the last two in a row.
+- Not done: the installed desktop app clicked through; pull's Undo against a real remote (unit-level only: the same
+  `undo_finish` path as merge).
 
 ### Session 23 — 2026-12-24 (0.8.8, branch `release/0.8.8`, committed, not pushed)
 
@@ -739,6 +768,10 @@ OpenCode (their program names and package markers are from their documentation, 
 26. **Token burner's "say what to do" bar, what has not been run** (session 23): Windows voice typing with a real voice (the button and the
 pause-means-submit rule are tested with typed text only); any of it on Linux, where there is no microphone button;
 AI plans through a provider other than Claude Code.
+27. **0.8.9's preview and Undo not clicked through in the installed app** (session 24): run in the real interface against
+    the real git layer through a bridge, not in the Tauri window. Pull's Undo has not been run against a real remote.
+    Conflict prediction needs Git 2.38+ (`merge-tree --write-tree`); on older Git the preview says it couldn't check.
+    For a rebase it predicts the end result, not commit by commit, so a rebase can stop on a commit the preview didn't name.
 
 ## Roadmap (agreed with the user, 2026-10-21)
 

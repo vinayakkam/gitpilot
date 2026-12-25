@@ -9,6 +9,9 @@ import type { AppInfo } from "@/bindings/AppInfo";
 import type { Decision } from "@/bindings/Decision";
 import type { Need } from "@/bindings/Need";
 import type { Pairing } from "@/bindings/Pairing";
+import type { IntegrateKind } from "@/bindings/IntegrateKind";
+import type { IntegratePreview } from "@/bindings/IntegratePreview";
+import type { UndoPoint } from "@/bindings/UndoPoint";
 import type { PendingApproval } from "@/bindings/PendingApproval";
 import type { RemoteActivity } from "@/bindings/RemoteActivity";
 import type { RemoteAllow } from "@/bindings/RemoteAllow";
@@ -191,7 +194,7 @@ export const api = {
   rebaseCommits: (id: number, base: string | null) => invoke<RebaseCommit[]>("rebase_commits", { id, base }),
   rebaseInteractive: (id: number, base: string | null, steps: RebaseStep[], confirmedPushed: boolean) =>
     invoke<Backup>("rebase_interactive", { id, base, steps, confirmedPushed }),
-  branchReset: (id: number, target: string, mode: ResetMode) => invoke<Backup>("branch_reset", { id, target, mode, confirmed: mode === "hard" }),
+  branchReset: (id: number, target: string, mode: ResetMode) => invoke<UndoPoint | null>("branch_reset", { id, target, mode, confirmed: mode === "hard" }),
   backupList: (id: number) => invoke<Backup[]>("backup_list", { id }),
   reflogList: (id: number, limit: number) => invoke<ReflogEntry[]>("reflog_list", { id, limit }),
   editorList: () => invoke<EditorInfo[]>("editor_list"),
@@ -243,9 +246,14 @@ export const api = {
 
   // integrating changes
   commitRevert: (id: number, hash: string) => invoke<void>("commit_revert", { id, hash }),
-  commitCherryPick: (id: number, hash: string) => invoke<void>("commit_cherry_pick", { id, hash }),
-  branchMerge: (id: number, branch: string) => invoke<void>("branch_merge", { id, branch }),
-  branchRebase: (id: number, onto: string) => invoke<void>("branch_rebase", { id, onto, confirmed: true }),
+  /** Returns the point to undo to, or null when the branch didn't move. */
+  commitCherryPick: (id: number, hash: string) => invoke<UndoPoint | null>("commit_cherry_pick", { id, hash }),
+  branchMerge: (id: number, branch: string) => invoke<UndoPoint | null>("branch_merge", { id, branch }),
+  /** What merging `other` in, or rebasing onto it, would do. Reads only. */
+  integratePreview: (id: number, other: string, kind: IntegrateKind) => invoke<IntegratePreview>("integrate_preview", { id, other, kind }),
+  /** Puts the branch back where an operation found it, if nothing happened since. Returns the backup of where it was. */
+  undoOperation: (id: number, p: UndoPoint) => invoke<Backup>("undo_operation", { id, backup: p.backup, after: p.after, mode: p.mode, confirmed: true }),
+  branchRebase: (id: number, onto: string) => invoke<UndoPoint | null>("branch_rebase", { id, onto, confirmed: true }),
   sequenceRun: (id: number, action: SequenceAction) => invoke<void>("sequence_run", { id, action, confirmed: true }),
 
   // branches & stashes
@@ -283,7 +291,7 @@ export const api = {
   remoteRemove: (id: number, name: string) => invoke<void>("remote_remove", { id, name, confirmed: true }),
   /** `quiet`: background fetch (no progress, never asks for credentials, skipped if the repository is busy). */
   fetch: (id: number, remote: string | null, quiet = false) => invoke<void>("sync_fetch", { id, remote, quiet }),
-  pull: (id: number, options: PullOptions | null = null) => invoke<void>("sync_pull", { id, options }),
+  pull: (id: number, options: PullOptions | null = null) => invoke<UndoPoint | null>("sync_pull", { id, options }),
   push: (id: number, opts: { remote?: string | null; setUpstream?: boolean; forceWithLease?: boolean } = {}) =>
     invoke<void>("sync_push", {
       id,

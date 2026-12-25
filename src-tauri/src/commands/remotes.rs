@@ -101,7 +101,7 @@ pub async fn sync_pull(
     state: State<'_, AppState>,
     id: i64,
     options: Option<PullOptions>,
-) -> AppResult<()> {
+) -> AppResult<Option<crate::git::undo::UndoPoint>> {
     let lock = state.repo_lock(id);
     let _g = lock.lock().await;
     let strategy = state.settings().pull_strategy;
@@ -110,8 +110,13 @@ pub async fn sync_pull(
         strategy: None,
         allow_unrelated: false,
     });
-    r.pull(strategy, opts, progress(&app, Some(id), "pull"))
-        .await
+    let mark = r
+        .undo_mark(crate::git::undo::UndoOp::Pull, "the pull")
+        .await?;
+    let done = r
+        .pull(strategy, opts, progress(&app, Some(id), "pull"))
+        .await;
+    super::history::finish(&r, mark, done).await
 }
 
 #[tauri::command]
