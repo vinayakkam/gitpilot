@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.10 — not released yet
+## 0.9.0 — not released yet
 
 ### Fixed
 - **The merge preview missed staged changes.** Git won't make a merge commit while anything is
