@@ -3,6 +3,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isMainWindow } from "./windows";
 import type { AiProviderKind } from "@/bindings/AiProviderKind";
+import type { RecentError } from "@/bindings/RecentError";
 import type { AiSuggestions } from "@/bindings/AiSuggestions";
 import type { AiText } from "@/bindings/AiText";
 import type { AppInfo } from "@/bindings/AppInfo";
@@ -104,6 +105,12 @@ export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   settingsGet: () => invoke<Settings>("settings_get"),
   settingsSave: (settings: Settings) => invoke<Settings>("settings_save", { settings }),
+  /** Writes the portable settings to Downloads (or home) and returns the file's path. */
+  settingsExport: () => invoke<string>("settings_export"),
+  /** Replaces the preferences with a file's, keeping this computer's own parts. */
+  settingsImport: (path: string) => invoke<Settings>("settings_import", { path }),
+  /** A plain-text report for bug reports, secrets and the home folder removed. */
+  diagnosticsReport: (errors: RecentError[]) => invoke<string>("diagnostics_report", { errors }),
   secretStatus: (provider: AiProviderKind) => invoke<KeyStatus>("secret_status", { provider }),
   secretSet: (provider: AiProviderKind, key: string) => invoke<KeyStatus>("secret_set", { provider, key }),
   secretClear: (provider: AiProviderKind) => invoke<KeyStatus>("secret_clear", { provider }),

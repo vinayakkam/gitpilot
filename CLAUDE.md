@@ -27,6 +27,7 @@ React UI ──invoke()──▶ Tauri commands (src-tauri/src/commands/*) ─�
                                                                       ├─ git/      (runs the git executable)
                                                                       ├─ db.rs     (SQLite: repo registry)
                                                                       ├─ settings.rs (JSON settings file)
+                                                                      ├─ diagnostics.rs (Copy diagnostics; settings export/import)
                                                                       ├─ secrets.rs  (OS keychain)
                                                                       ├─ ai.rs       (AI providers + prompts)
                                                                       ├─ github.rs   (GitHub API, device-flow sign-in)
@@ -430,6 +431,17 @@ Key decisions:
 - Release notes may carry pictures: `<img>` lines in a `CHANGELOG.md` section go to the GitHub release body as they
   are, and `plainNotes` / `parseNotes` drop image-only lines (older versions would show them as text). Pictures live in
   `docs/media/<version>/` and are linked at the tag (`raw.githubusercontent.com/…/v<version>/…`).
+- `settings_save` keeps `remote` and `last_repo_id` from the backend (`Settings::keep_backend_owned`): a window's copy
+  of remote control's state goes stale, and saving it would undo an unpairing or an "Always allow". Change remote
+  control only through its own commands.
+- Settings export/import (0.9.0, `diagnostics.rs`): the export leaves out `remote`, program paths and `last_repo_id`, and
+  an import keeps this computer's. The backend writes the file to Downloads (no save-dialog capability). Copy
+  diagnostics scrubs everything with `redact_text` and the home folder; the frontend's error log
+  (`lib/recentErrors.ts`, filled by `notify`) lives in memory only.
+- The merge preview follows `merge.ff` and `branch.<name>.mergeOptions` (`ff_policy`), as `git merge` does:
+  `fastForward` is false when Git will make a merge commit anyway, and `ffOnlyRefused` keeps Merge off.
+- Versions compare as semver (`updates::compare_versions`): `0.8.6-2` is newer than `0.8.6-1`, `+build` is ignored.
+- `file_open_default` refuses symlinks and anything resolving outside the repository.
 - Test collection is limited to `src/**` and `remote/src/**` in `vite.config.ts`: a git worktree under `.claude/`
   is a second copy of every test file.
 

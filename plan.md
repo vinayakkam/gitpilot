@@ -204,9 +204,9 @@ No new features from here on. This release proves everything works for real:
   - the Arch in-app update end to end
   - multiple windows, GPG signing, editors and merge tools
 - A keyboard and screen-reader pass by hand.
-- Copy diagnostics (version, OS, Git version, recent errors with secrets removed) for bug reports.
-- Export and import settings.
-- A user guide.
+- Copy diagnostics (version, OS, Git version, recent errors with secrets removed) for bug reports. **Done** (session 25)
+- Export and import settings. **Done** (session 25)
+- A user guide. **Done**: `docs/USER_GUIDE.md` (session 25)
 
 **Needs you:**
 - A Windows code-signing certificate, so SmartScreen stops warning.

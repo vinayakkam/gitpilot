@@ -452,6 +452,19 @@ pub fn is_valid_accent(a: &str) -> bool {
 }
 
 impl Settings {
+    /// Takes the parts only the backend writes from `current`, for a save that comes from a window.
+    ///
+    /// A window holds a copy of the settings and sends all of it back when one switch changes.
+    /// Remote control's state moves on its own meanwhile: a phone pairs or unpairs itself, "Always
+    /// allow" is ticked from the computer's question, sequence numbers and last-seen times change
+    /// with every message. Taken from the window, an old copy would undo those: bring back a phone
+    /// that forgot this computer, or take a permission away again. Every change to them goes
+    /// through remote control's own commands instead, never through a settings save.
+    pub fn keep_backend_owned(&mut self, current: &Settings) {
+        self.last_repo_id = current.last_repo_id;
+        self.remote = current.remote.clone();
+    }
+
     /// Upgrades settings written by older versions.
     pub fn migrate(&mut self) {
         if self.settings_version < 2 {
@@ -608,6 +621,28 @@ pub fn save(path: &Path, s: &Settings) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_save_from_a_window_never_undoes_what_remote_control_changed() {
+        let mut current = Settings::default();
+        current.remote.enabled = true;
+        current.remote.devices.push(RemoteDevice {
+            id: "phone".into(),
+            seq_in: 41,
+            ..RemoteDevice::default()
+        });
+        current.last_repo_id = Some(3);
+        // The window's copy is from before the phone paired, and changes the theme.
+        let mut from_window = Settings {
+            theme: Theme::Dark,
+            ..Settings::default()
+        };
+        from_window.keep_backend_owned(&current);
+        assert_eq!(from_window.theme, Theme::Dark);
+        assert!(from_window.remote.enabled);
+        assert_eq!(from_window.remote.devices[0].seq_in, 41);
+        assert_eq!(from_window.last_repo_id, Some(3));
+    }
 
     #[test]
     fn roundtrip_and_tolerates_missing_fields() {

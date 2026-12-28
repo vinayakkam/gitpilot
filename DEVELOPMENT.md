@@ -4,7 +4,7 @@
 
 - **Phase:** 6 — reliability and refinement (implemented on Linux and Windows; Windows verified by the user)
 - **Overall:** core Git workflow, branches, remotes, sync, AI provider integration, Claude Code integration and settings are implemented and verified on Linux against real repositories. Linux packages (deb, AppImage) build and launch.
-- **Current working area:** fixes after 0.8.9 (session 24b, branch `fix/undo-preview`, open as a PR to go out with 0.9.0). Before that: 0.8.9
+- **Current working area:** 0.9.0, the release candidate (session 25, branch `release/0.9.0`, started from `fix/undo-preview`; not tagged). Before that: fixes after 0.8.9 (session 24b, PR #35). Before that: 0.8.9
   (session 24, released as `v0.8.9`): merge and rebase preview, and Undo for the last pull, merge, rebase, cherry-pick or reset. Before that: 0.8.8 (session 23, released as `v0.8.8`): Token burner's "say what to do" bar, and fixes to
   the toolbar's branch switch and the token burner. Before that: 0.8.7 released (session 22, branch `release/0.8.7`, tag `v0.8.7`; PR left for the user to merge): fun mode scenes for branch
   (highway exit), tag (flag) and stash (box on a shelf) plus milestone fireworks; token burner with burn rate,
@@ -16,10 +16,11 @@
   half done (session 20, not released). Also still open: Windows hands-on for 0.8.5.
 - **Most recently completed:** v0.8.5 (session 19, released 2026-12-09, PR #27) — the coding-tools setup switched on, `gitpilot mcp` (GitPilot as a read-only MCP server), npm 12's skipped install scripts handled, OpenCode's missing `mcp remove`, silent overwrite and older config layout handled, the `.cmd` shim bypassed on Windows. Before that: v0.8.3 (session 18) — the same feature merged switched off. Before that: v0.8.2 (session 18) — Graph removed; the Command line and MCP framework reframed around installing Claude Code, OpenCode and the user's MCP servers (still read-only, 0.8.5 does the writing); pre-releases with upgrade and downgrade. Before that: v0.8.1 (session 17) — “Who wrote it” answering instead of failing on files blame can't speak for, a new tree layout for Graph (nested wedges, so limbs cannot cross), the file timeline rebuilt as a timeline, Remove agent credits, Settings → Appearance arranging the sidebar, and a read-only Command line and MCP page for 0.8.5. Before that: v0.8.0 (session 16) — remote control that asks before it changes anything (per-command permissions, a 30 s wait, rate limits, an activity log, a written threat model), remote control between two computers, a file explorer with Open in editor, every file's evolution across commits, a zoomable commit graph, and Antigravity detection. Before that: v0.7.3 (session 15d) — a faster repository list and a redesigned phone app. Before that: v0.7.2 (session 15) — the phone app's endless refresh loop (a new Relay was built every time the computer's name was recorded, resetting and refetching for ever), taps dropped during a background refresh, and Forget on the phone now unpairing it on the computer too. Before that: v0.7.1 (session 15) — pairing that survives a restart (channel derived from the key), several computers in one phone app, a green dot for whether GitPilot is running, and a roomier, self-refreshing phone UI. Before that: v0.7.0 (session 15) — remote control from a paired phone: sealed envelopes over a relay the user owns, QR pairing with no account or token, nine allowed commands onto the app's own functions, Settings → Remote control, and an installable phone app at olittechnologies.co.in/remote/. **Paired and driven from a real phone by the user.** Before that: v0.6.1 (session 14) — fun mode rebuilt: animated, themed scenes that wait for the real result and play a failure (rope snaps, car rolls back and the pusher falls, dog trips, stamp smudges FAILED); heavy push car; thrown ball with a dog that runs. Before that: v0.6.0 (session 13, released) — pull request line comments, suggested changes, replies, ready for review, reviewers, labels, re-run failed checks; background fetch password notice and desktop notifications; small UI overhaul; fun mode. Before that: v0.5.1 (session 12, not released) — auto-fetch every minute by default (15 s and 30 s options), pull request check/review notices, line comments on the PR diff, all PR comments (paged), File or folder in advanced search, one Recover list with backups, focus back after dialogs, keyboard tests. Before that: v0.5.0 (session 11, merged to main as PR #5) — Arch in-app updates through pacman, pull request review + merge, issues, GitHub sign-in for HTTPS git, Recover (reflog), history content search, auto-fetch, editors/terminal/merge tool, beginner tips, large-repo speed, accessibility pass. Before that: v0.4.5 (session 10) — multiple windows, worktrees, submodules, Git LFS, commit signing + Verified, OpenCode in the Assistant; checks gate the installer builds. Before that: v0.4.2 (session 9, released as `v0.4.2`) — GitHub sign-in, clone from your repository list, pull requests (list with checks, create, check out), AI explain, AI pull request descriptions, AI conflict help. Before that: v0.4.0 — Batches A–C: everyday Git (amend, undo, tags, stash selected files, discard hunks/lines, auto-refresh), understanding code (blame, commit graph, compare any refs, image previews), conflicts and history (conflict resolver, edit commits, reset with backups) (session 8). Before that: v0.3.1 — readable update notes, Add to .gitignore (session 7)
 - **Windows:** verified by the user on a real Windows machine (2026-10-21, all features working); this environment still can't build for Windows
-- **Immediate next task:** 0.9.0, prepared by the other maintainer: merge the `fix/undo-preview` PR first (its fixes
-  are already under `## 0.9.0 — not released yet` in CHANGELOG.md; add 0.9.0's features there and set the date). Then click 0.8.9 through in the installed app and try Undo after a pull against a real
-  remote (Known issues #27). Still open from before: 0.8.5 on a real Windows machine (Known issues #22), and the
-  hands-on checks in Known issues #15, #17 and #20.
+- **Immediate next task:** merge PR #35 (`fix/undo-preview`), then open `release/0.9.0` as a PR. Before tagging
+  `v0.9.0`: set the date on CHANGELOG's `## 0.9.0` heading, and click through in the installed app: Settings → General →
+  Back up settings (export, then import on another computer), Settings → About → Copy diagnostics, and 0.8.9's preview
+  and Undo (Known issues #27). Still open for 1.0 (plan.md → 0.9.0): the checks against real services, a keyboard and
+  screen-reader pass by hand, the Windows signing certificate and GitHub OAuth app (both need the user).
 
 ## Feature tracker
 
@@ -104,9 +105,34 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
 - [~] Token burner, say what to do, 0.8.8: `features/burner` + `token_burner.rs`. 35 frontend tests, 8 Rust tests; run in the real app on Windows (local instructions, live Claude Code plan, pause, Escape twice, fun-mode dialog, a push to a local bare remote). **Voice typing not tried with a real voice; not run on Linux**
 - [x] Merge and rebase preview, 0.8.9: `git/preview.rs` (`integrate_preview`): incoming or replayed commits, fast-forward, files changed, likely conflicts from `git merge-tree --write-tree` (Git 2.38+; `None` on older Git, said so in the UI), and uncommitted changes Git would refuse to work over. `IntegratePreviewPanel` in Branches' Merge and Rebase questions; the button stays off when the preview says Git would refuse or there is nothing to do. 4 integration + 2 unit tests, 9 component tests. Run in the real interface against the real git layer on a demo repository (session 24)
 - [x] Undo the last operation, 0.8.9: `git/undo.rs`. Pull, merge, rebase and cherry-pick save a backup first (`undo_mark`) and return an `UndoPoint` when the branch moved (`undo_finish`; an unmoved branch drops the backup); reset reuses `reset_to`'s own backup (`reset_undoable`). `undo_operation` (confirmed) refuses unless the branch is still where the operation left it, backs the current state up, then `reset --keep` (soft/mixed for those resets) and re-applies a hard reset's saved uncommitted work. Undo button on the success toast (always shown), `UndoDialog` confirms. 9 integration + 1 unit test, 6 component tests. Merge → Undo and hard reset → Undo run in the real interface against the real git layer (session 24). **Not clicked through in the installed desktop app; pull's Undo not run against a real remote**
+- [~] Back up settings, 0.9.0: `diagnostics.rs` (`export_text`, `import_text`), `settings_export` (to Downloads, else home; the backend picks the path, so no save-dialog capability) and `settings_import`. Paired devices, program paths and the last repository stay behind; import keeps this computer's own. 5 unit tests, 3 component tests. **Not run in the app**
+- [~] Copy diagnostics, 0.9.0: `diagnostics_report` (versions, install kind, OS via `sysinfo::System::long_os_version`, desktop session, settings summary, the last 20 errors the window showed from `lib/recentErrors.ts`), scrubbed by `redact_text` and the home folder. Settings → About and the command palette. 3 unit tests, 1 component test, 2 for the error log. **Not run in the app**
+- [x] User guide, 0.9.0: `docs/USER_GUIDE.md`, linked from Settings → About, the command palette and the README
 - [~] Documentation and release preparation (README, CLAUDE.md, INSTALL.md, CHANGELOG, this file; CI builds installers and releases on tags; update packages are signed, installers are not — no code-signing certificate)
 
 ## Work log
+
+### Session 25 — 2026-12-28 (0.9.0, branch `release/0.9.0`)
+
+- Reviewed PR #35 on request. Found and fixed (pushed to the PR as `df8278a`): the merge preview judged
+  fast-forward from commit counts alone, but `git merge` follows `merge.ff` and `branch.<name>.mergeOptions`. With
+  `merge.ff=false` it promised a fast-forward and let staged files through, and Git refused; with `merge.ff=only` it
+  offered a merge commit Git refuses. Both checked with plain git. `ff_policy`, new `ffOnlyRefused`; 2 integration,
+  1 unit, 2 component tests. Undo's wrong-branch message no longer names HEAD as a branch.
+- 0.9.0's own items: Back up settings, Copy diagnostics, the user guide (above). Version 0.9.0; CHANGELOG section
+  written, date left for the release. README brought up to date (it still said v0.6.0 and listed the removed Graph).
+- Bug pass over the newer code; fixed:
+  - `settings_save` took the window's whole copy of `remote`. That copy goes stale as remote control writes its own
+    state, so changing any setting could bring back a phone that had unpaired itself, or take back an "Always allow".
+    `Settings::keep_backend_owned` keeps `remote` and `last_repo_id` from the backend (the frontend never edits
+    `remote` through a save; it has its own commands). 1 unit test.
+  - `updates::newer_than` treated two pre-releases of one version as equal, so `0.8.6-1` was never offered `0.8.6-2`,
+    and treated `+build` as a pre-release. Now a semver ordering (`compare_versions`), also used by `newest_of`'s
+    `max_by`, which needed a consistent ordering. 7 more assertions.
+  - `file_open_default` followed symlinks: a cloned repository's `notes.pdf` could be a link to anything, and the
+    system opener may pick an app from the target. Links and paths resolving outside the repository are refused.
+  - Read and found sound: Undo's call sites and locking, the phone dispatcher (path validation, confirmed push,
+    sensitive files), `gitpilot mcp`'s file checks, `rel_path` on Windows.
 
 ### Session 24b — 2026-12-25 (fixes after 0.8.9, branch `fix/undo-preview`)
 

@@ -2,6 +2,20 @@
 
 ## 0.9.0 — not released yet
 
+The release candidate for 1.0: no new features from here on, only the last pieces for using and
+supporting GitPilot, and fixes.
+
+### Added
+- **Back up settings.** Settings → General → Back up settings exports your preferences to a file in
+  Downloads, and imports them again, here or on another computer. Paired phones and computers,
+  program paths and keys stay behind, and importing never unpairs anything.
+- **Copy diagnostics.** Settings → About (or the command palette) copies a report for a bug report:
+  GitPilot's and Git's versions, your system, a summary of your settings and the last errors shown.
+  Passwords, tokens and your home folder are taken out, and it never holds a key, a file's content
+  or a commit message.
+- **A user guide** ([docs/USER_GUIDE.md](docs/USER_GUIDE.md)), linked from Settings → About and the
+  command palette.
+
 ### Fixed
 - **The merge preview missed staged changes.** Git won't make a merge commit while anything is
   staged, even a file the merge doesn't touch, so the preview said "No conflicts expected" and the
@@ -13,6 +27,13 @@
   fast-forward and let a staged file through, and Git then refused. With `merge.ff = only` it offered
   a merge commit Git won't make. It now reads `merge.ff` and the branch's `mergeOptions`, says what Git
   will really do, and keeps Merge off when Git would refuse.
+- **Changing a setting could undo remote control.** Each window sent back its whole copy of the
+  settings, including paired phones, so saving a theme could bring back a phone that had unpaired
+  itself, or take back an "Always allow". Remote control's own state is now never taken from a window.
+- **A later pre-release of the same version wasn't offered.** With pre-releases on, `0.8.6-1` was never
+  offered `0.8.6-2`. Versions are now compared the way semver orders them.
+- **Opening a document followed links.** A file in a cloned repository that is a link to somewhere else
+  is no longer handed to another app.
 
 ## 0.8.9 — 2026-12-25
 
