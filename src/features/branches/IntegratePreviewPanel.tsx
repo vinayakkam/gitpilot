@@ -68,6 +68,20 @@ export function IntegratePreviewPanel({
         Nothing to do: {kind === "merge" ? <>{cur} already has everything on {oth}.</> : <>{cur} is already on top of {oth}.</>}
       </Line>
     );
+  } else if (kind === "merge" && p.ffOnlyRefused) {
+    summary = (
+      <Line icon={<CircleX size={15} />} tone="text-danger">
+        {cur} has {plural(p.otherSide, "commit")} of its own, so this needs a merge commit, and Git is set to allow only fast-forward merges ({mono("merge.ff")} or the
+        branch's {mono("mergeOptions")}). Git won't do it: rebase onto {oth} instead, or change that setting.
+      </Line>
+    );
+  } else if (kind === "merge" && !p.fastForward && p.otherSide === 0) {
+    summary = (
+      <Line icon={<Info size={15} />} tone="text-accent-text">
+        {plural(p.total, "commit")} {p.total === 1 ? "comes" : "come"} in from {oth}. {cur} could just move ahead, but Git is set to always make a merge commit ({mono("merge.ff")} or the branch's{" "}
+        {mono("mergeOptions")}), so it makes one.
+      </Line>
+    );
   } else if (kind === "merge") {
     summary = p.fastForward ? (
       <Line icon={<Info size={15} />} tone="text-accent-text">
@@ -115,7 +129,7 @@ export function IntegratePreviewPanel({
         </div>
       )}
 
-      {!p.upToDate && !p.unrelated && !p.fastForward &&
+      {!p.upToDate && !p.unrelated && !p.ffOnlyRefused && !p.fastForward &&
         (p.conflicts === null ? (
           <Line icon={<Info size={15} />} tone="text-muted">
             GitPilot couldn't check for conflicts: that needs Git 2.38 or newer.

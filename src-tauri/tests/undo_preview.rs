@@ -507,10 +507,93 @@ async fn an_undo_never_moves_a_different_branch_that_sits_on_the_same_commit() {
     );
     assert_eq!(head(&r).await, point.after, "copy wasn't moved");
 
+    // With no branch checked out, it says so instead of calling HEAD a branch.
+    r.git
+        .read(r.path, ["switch", "-q", "--detach", "main"])
+        .await
+        .unwrap();
+    let e = r
+        .undo(&point.backup, &point.branch, &point.after, point.mode)
+        .await
+        .unwrap_err();
+    assert!(
+        e.message.starts_with("You're not on a branch now"),
+        "{}",
+        e.message
+    );
+
     // Back on main, the same undo works.
     r.branch_switch("main").await.unwrap();
     r.undo(&point.backup, &point.branch, &point.after, point.mode)
         .await
         .unwrap();
     assert_eq!(head(&r).await, point.before);
+}
+
+#[tokio::test]
+async fn merge_ff_false_makes_a_merge_commit_so_anything_staged_blocks_it() {
+    let g = git();
+    let (_d, root) = new_repo(&g).await;
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+    two_branches(&r).await;
+    r.git
+        .read(r.path, ["config", "merge.ff", "false"])
+        .await
+        .unwrap();
+    write(&root, "b.txt", "staged, unrelated\n");
+    r.stage(&["b.txt".to_string()]).await.unwrap();
+
+    let p = r
+        .integrate_preview("feature", IntegrateKind::Merge)
+        .await
+        .unwrap();
+    assert!(
+        !p.fast_forward,
+        "merge.ff=false always makes a merge commit"
+    );
+    assert!(!p.ff_only_refused);
+    assert_eq!(p.blocked_by, vec!["b.txt"]);
+    assert!(r.merge("feature").await.is_err(), "and Git does refuse it");
+}
+
+#[tokio::test]
+async fn merge_ff_only_refuses_branches_that_have_diverged() {
+    let g = git();
+    let (_d, root) = new_repo(&g).await;
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+    two_branches(&r).await;
+    r.git
+        .read(r.path, ["config", "merge.ff", "only"])
+        .await
+        .unwrap();
+    let ff = r
+        .integrate_preview("feature", IntegrateKind::Merge)
+        .await
+        .unwrap();
+    assert!(ff.fast_forward && !ff.ff_only_refused, "{ff:?}");
+
+    commit(&r, "c.txt", "main's own\n", "main: c").await;
+    let p = r
+        .integrate_preview("feature", IntegrateKind::Merge)
+        .await
+        .unwrap();
+    assert!(p.ff_only_refused, "{p:?}");
+    assert!(r.merge("feature").await.is_err(), "and Git does refuse it");
+
+    // The branch's own mergeOptions win over merge.ff.
+    r.git
+        .read(r.path, ["config", "branch.main.mergeOptions", "--ff"])
+        .await
+        .unwrap();
+    let p = r
+        .integrate_preview("feature", IntegrateKind::Merge)
+        .await
+        .unwrap();
+    assert!(!p.ff_only_refused, "{p:?}");
 }

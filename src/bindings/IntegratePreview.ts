@@ -27,9 +27,15 @@ otherSide: number,
  */
 upToDate: boolean, 
 /**
- * A merge that only moves the branch forward, with no merge commit.
+ * A merge that only moves the branch forward, with no merge commit. False when the branch
+ * could move forward but Git is set to always make a merge commit (`merge.ff = false`).
  */
 fastForward: boolean, 
+/**
+ * Git is set to merge only by fast-forward (`merge.ff = only`, or `--ff-only` in the
+ * branch's `mergeOptions`), and this merge can't be one: Git will refuse it.
+ */
+ffOnlyRefused: boolean, 
 /**
  * The branches share no history; Git refuses to combine them without being told to.
  */

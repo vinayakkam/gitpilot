@@ -216,9 +216,15 @@ impl Repo<'_> {
         // otherwise be the one moved back.
         let current = st.branch.head.clone().unwrap_or_else(|| "HEAD".into());
         if current != branch {
-            return Err(AppError::invalid(format!(
-                "You're on {current} now, not {branch}. Switch back to {branch} to undo there, or use Branches → Recover."
-            )));
+            // "HEAD" stands for no branch at all, on either side; never show it as a name.
+            let msg = if branch == "HEAD" {
+                format!("That ran with no branch checked out, and you're on {current} now. Use Branches → Recover to go back to it.")
+            } else if current == "HEAD" {
+                format!("You're not on a branch now. Switch back to {branch} to undo there, or use Branches → Recover.")
+            } else {
+                format!("You're on {current} now, not {branch}. Switch back to {branch} to undo there, or use Branches → Recover.")
+            };
+            return Err(AppError::invalid(msg));
         }
         let Some(head) = self.head_commit().await else {
             return Err(AppError::invalid(
