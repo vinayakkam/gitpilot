@@ -252,7 +252,7 @@ export const api = {
   /** What merging `other` in, or rebasing onto it, would do. Reads only. */
   integratePreview: (id: number, other: string, kind: IntegrateKind) => invoke<IntegratePreview>("integrate_preview", { id, other, kind }),
   /** Puts the branch back where an operation found it, if nothing happened since. Returns the backup of where it was. */
-  undoOperation: (id: number, p: UndoPoint) => invoke<Backup>("undo_operation", { id, backup: p.backup, after: p.after, mode: p.mode, confirmed: true }),
+  undoOperation: (id: number, p: UndoPoint) => invoke<Backup>("undo_operation", { id, backup: p.backup, branch: p.branch, after: p.after, mode: p.mode, confirmed: true }),
   branchRebase: (id: number, onto: string) => invoke<UndoPoint | null>("branch_rebase", { id, onto, confirmed: true }),
   sequenceRun: (id: number, action: SequenceAction) => invoke<void>("sequence_run", { id, action, confirmed: true }),
 

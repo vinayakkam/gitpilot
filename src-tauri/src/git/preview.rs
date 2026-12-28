@@ -59,8 +59,12 @@ pub struct IntegratePreview {
     pub other_side: u32,
     /// Nothing to do: a merge with nothing to bring in, or a rebase already on top of `other`.
     pub up_to_date: bool,
-    /// A merge that only moves the branch forward, with no merge commit.
+    /// A merge that only moves the branch forward, with no merge commit. False when the branch
+    /// could move forward but Git is set to always make a merge commit (`merge.ff = false`).
     pub fast_forward: bool,
+    /// Git is set to merge only by fast-forward (`merge.ff = only`, or `--ff-only` in the
+    /// branch's `mergeOptions`), and this merge can't be one: Git will refuse it.
+    pub ff_only_refused: bool,
     /// The branches share no history; Git refuses to combine them without being told to.
     pub unrelated: bool,
     /// Files the incoming side changes.
@@ -69,7 +73,8 @@ pub struct IntegratePreview {
     /// run (Git older than 2.38).
     pub conflicts: Option<Vec<String>>,
     /// Uncommitted changes Git would refuse to work over: for a merge, changed files the merge
-    /// also changes; for a rebase, any change to a tracked file.
+    /// also changes, plus every staged file unless it is a fast-forward (Git won't record them
+    /// in a merge commit); for a rebase, any change to a tracked file.
     pub blocked_by: Vec<String>,
 }
 
@@ -108,7 +113,48 @@ pub fn parse_merge_tree(raw: &str) -> Vec<String> {
         .collect()
 }
 
+/// How `git merge` treats a merge that could be a fast-forward, from the user's config.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FfPolicy {
+    /// The default: fast-forward when possible, merge commit otherwise.
+    Ff,
+    /// Always a merge commit (`merge.ff = false`, `--no-ff`).
+    NoFf,
+    /// Only fast-forwards; anything else is refused (`merge.ff = only`, `--ff-only`).
+    Only,
+}
+
+/// `merge.ff`, then `branch.<name>.mergeOptions` on top, the order Git applies them in. The last
+/// of `--ff`, `--no-ff` and `--ff-only` in the options wins.
+fn ff_policy_from(merge_ff: &str, merge_options: &str) -> FfPolicy {
+    let mut p = match merge_ff.trim().to_ascii_lowercase().as_str() {
+        "false" | "no" | "off" | "0" => FfPolicy::NoFf,
+        "only" => FfPolicy::Only,
+        _ => FfPolicy::Ff,
+    };
+    for opt in merge_options.split_whitespace() {
+        match opt {
+            "--ff" => p = FfPolicy::Ff,
+            "--no-ff" => p = FfPolicy::NoFf,
+            "--ff-only" => p = FfPolicy::Only,
+            _ => {}
+        }
+    }
+    p
+}
+
 impl Repo<'_> {
+    async fn ff_policy(&self, branch: &str) -> FfPolicy {
+        let get = |key: String| async move {
+            self.read(["config", "--get", key.as_str()])
+                .await
+                .unwrap_or_default()
+        };
+        let merge_ff = get("merge.ff".into()).await;
+        let options = get(format!("branch.{branch}.mergeoptions")).await;
+        ff_policy_from(&merge_ff, &options)
+    }
+
     /// What merging `other` into the current branch, or rebasing the current branch onto it,
     /// would do.
     pub async fn integrate_preview(
@@ -192,7 +238,18 @@ impl Repo<'_> {
             IntegrateKind::Merge => total == 0,
             IntegrateKind::Rebase => other_side == 0,
         };
-        let fast_forward = kind == IntegrateKind::Merge && !up_to_date && other_side == 0;
+        let can_fast_forward = kind == IntegrateKind::Merge && !up_to_date && other_side == 0;
+        // `git merge` follows the user's merge.ff, so the preview has to as well.
+        let policy = if kind == IntegrateKind::Merge {
+            self.ff_policy(&current).await
+        } else {
+            FfPolicy::Ff
+        };
+        let fast_forward = can_fast_forward && policy != FfPolicy::NoFf;
+        let ff_only_refused = kind == IntegrateKind::Merge
+            && !up_to_date
+            && !can_fast_forward
+            && policy == FfPolicy::Only;
 
         // The files the incoming side changes: since the common base for a merge, and for a
         // rebase the ones the branch's own commits change (those are what get re-applied).
@@ -213,7 +270,8 @@ impl Repo<'_> {
                 .collect()
         };
 
-        let conflicts = if up_to_date || fast_forward || unrelated {
+        // A branch that could move forward conflicts with nothing, merge commit or not.
+        let conflicts = if up_to_date || can_fast_forward || unrelated || ff_only_refused {
             Some(Vec::new())
         } else {
             self.predict_conflicts(other).await
@@ -225,10 +283,15 @@ impl Repo<'_> {
             .filter(|f| matches!(f.area, Area::Staged | Area::Unstaged | Area::Conflicted));
         let blocked_by: BTreeSet<String> = match kind {
             IntegrateKind::Rebase => dirty_tracked.map(|f| f.path.clone()).collect(),
+            // Files the merge changes, whatever their state; and for a merge that makes a merge
+            // commit, anything staged at all: Git refuses rather than record it in that commit.
             IntegrateKind::Merge => st
                 .files
                 .iter()
-                .filter(|f| changed.contains(&f.path))
+                .filter(|f| {
+                    changed.contains(&f.path)
+                        || (!fast_forward && matches!(f.area, Area::Staged | Area::Conflicted))
+                })
                 .map(|f| f.path.clone())
                 .collect(),
         };
@@ -242,6 +305,7 @@ impl Repo<'_> {
             other_side,
             up_to_date,
             fast_forward,
+            ff_only_refused,
             unrelated,
             files: changed.len() as u32,
             conflicts,
@@ -287,6 +351,16 @@ impl Repo<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ff_policy_follows_merge_ff_then_the_branch_options() {
+        assert_eq!(ff_policy_from("", ""), FfPolicy::Ff);
+        assert_eq!(ff_policy_from("false\n", ""), FfPolicy::NoFf);
+        assert_eq!(ff_policy_from("only", ""), FfPolicy::Only);
+        assert_eq!(ff_policy_from("true", "--no-ff"), FfPolicy::NoFf);
+        assert_eq!(ff_policy_from("only", "--no-edit --ff"), FfPolicy::Ff);
+        assert_eq!(ff_policy_from("", "--no-ff --ff-only"), FfPolicy::Only);
+    }
 
     #[test]
     fn commit_records_are_split_on_their_separators() {

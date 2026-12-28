@@ -4,8 +4,8 @@
 
 - **Phase:** 6 — reliability and refinement (implemented on Linux and Windows; Windows verified by the user)
 - **Overall:** core Git workflow, branches, remotes, sync, AI provider integration, Claude Code integration and settings are implemented and verified on Linux against real repositories. Linux packages (deb, AppImage) build and launch.
-- **Current working area:** 0.8.9 (session 24, branch `release/0.8.9`): merge and rebase preview, and Undo for the last
-  pull, merge, rebase, cherry-pick or reset. Before that: 0.8.8 (session 23, released as `v0.8.8`): Token burner's "say what to do" bar, and fixes to
+- **Current working area:** fixes after 0.8.9 (session 24b, branch `fix/undo-preview`, open as a PR to go out with 0.9.0). Before that: 0.8.9
+  (session 24, released as `v0.8.9`): merge and rebase preview, and Undo for the last pull, merge, rebase, cherry-pick or reset. Before that: 0.8.8 (session 23, released as `v0.8.8`): Token burner's "say what to do" bar, and fixes to
   the toolbar's branch switch and the token burner. Before that: 0.8.7 released (session 22, branch `release/0.8.7`, tag `v0.8.7`; PR left for the user to merge): fun mode scenes for branch
   (highway exit), tag (flag) and stash (box on a shelf) plus milestone fireworks; token burner with burn rate,
   sparkline, per-agent tallies, activity, pause/reset, and Claude Code sessions/subagents named with their model
@@ -16,12 +16,10 @@
   half done (session 20, not released). Also still open: Windows hands-on for 0.8.5.
 - **Most recently completed:** v0.8.5 (session 19, released 2026-12-09, PR #27) — the coding-tools setup switched on, `gitpilot mcp` (GitPilot as a read-only MCP server), npm 12's skipped install scripts handled, OpenCode's missing `mcp remove`, silent overwrite and older config layout handled, the `.cmd` shim bypassed on Windows. Before that: v0.8.3 (session 18) — the same feature merged switched off. Before that: v0.8.2 (session 18) — Graph removed; the Command line and MCP framework reframed around installing Claude Code, OpenCode and the user's MCP servers (still read-only, 0.8.5 does the writing); pre-releases with upgrade and downgrade. Before that: v0.8.1 (session 17) — “Who wrote it” answering instead of failing on files blame can't speak for, a new tree layout for Graph (nested wedges, so limbs cannot cross), the file timeline rebuilt as a timeline, Remove agent credits, Settings → Appearance arranging the sidebar, and a read-only Command line and MCP page for 0.8.5. Before that: v0.8.0 (session 16) — remote control that asks before it changes anything (per-command permissions, a 30 s wait, rate limits, an activity log, a written threat model), remote control between two computers, a file explorer with Open in editor, every file's evolution across commits, a zoomable commit graph, and Antigravity detection. Before that: v0.7.3 (session 15d) — a faster repository list and a redesigned phone app. Before that: v0.7.2 (session 15) — the phone app's endless refresh loop (a new Relay was built every time the computer's name was recorded, resetting and refetching for ever), taps dropped during a background refresh, and Forget on the phone now unpairing it on the computer too. Before that: v0.7.1 (session 15) — pairing that survives a restart (channel derived from the key), several computers in one phone app, a green dot for whether GitPilot is running, and a roomier, self-refreshing phone UI. Before that: v0.7.0 (session 15) — remote control from a paired phone: sealed envelopes over a relay the user owns, QR pairing with no account or token, nine allowed commands onto the app's own functions, Settings → Remote control, and an installable phone app at olittechnologies.co.in/remote/. **Paired and driven from a real phone by the user.** Before that: v0.6.1 (session 14) — fun mode rebuilt: animated, themed scenes that wait for the real result and play a failure (rope snaps, car rolls back and the pusher falls, dog trips, stamp smudges FAILED); heavy push car; thrown ball with a dog that runs. Before that: v0.6.0 (session 13, released) — pull request line comments, suggested changes, replies, ready for review, reviewers, labels, re-run failed checks; background fetch password notice and desktop notifications; small UI overhaul; fun mode. Before that: v0.5.1 (session 12, not released) — auto-fetch every minute by default (15 s and 30 s options), pull request check/review notices, line comments on the PR diff, all PR comments (paged), File or folder in advanced search, one Recover list with backups, focus back after dialogs, keyboard tests. Before that: v0.5.0 (session 11, merged to main as PR #5) — Arch in-app updates through pacman, pull request review + merge, issues, GitHub sign-in for HTTPS git, Recover (reflog), history content search, auto-fetch, editors/terminal/merge tool, beginner tips, large-repo speed, accessibility pass. Before that: v0.4.5 (session 10) — multiple windows, worktrees, submodules, Git LFS, commit signing + Verified, OpenCode in the Assistant; checks gate the installer builds. Before that: v0.4.2 (session 9, released as `v0.4.2`) — GitHub sign-in, clone from your repository list, pull requests (list with checks, create, check out), AI explain, AI pull request descriptions, AI conflict help. Before that: v0.4.0 — Batches A–C: everyday Git (amend, undo, tags, stash selected files, discard hunks/lines, auto-refresh), understanding code (blame, commit graph, compare any refs, image previews), conflicts and history (conflict resolver, edit commits, reset with backups) (session 8). Before that: v0.3.1 — readable update notes, Add to .gitignore (session 7)
 - **Windows:** verified by the user on a real Windows machine (2026-10-21, all features working); this environment still can't build for Windows
-- **Immediate next task:** 0.8.6 — check the `v0.8.6-1` pre-release build (first tag with a pre-release part: the
-  MSI/NSIS version and the Arch `pkgver=0.8.6_1` rewrite are untried in CI), then the installer page in plan.md → 0.8.6. Alongside: use 0.8.5 on a real Windows machine (Known issues #22): Settings → Command line and MCP
-  on a machine without Node, Install it (winget, then npm), Add GitPilot, and an agent asking `list_repositories`.
-  Then click 0.8.5 through on Linux in the running app. 0.9.0 drops the 0.8.0 and 0.8.1 pictures from the website's
-  GitPilot page (the user asked for that then, not before). Still open: the hands-on checks in Known issues #15, #17
-  and #20.
+- **Immediate next task:** 0.9.0, prepared by the other maintainer: merge the `fix/undo-preview` PR first (its fixes
+  are already under `## 0.9.0 — not released yet` in CHANGELOG.md; add 0.9.0's features there and set the date). Then click 0.8.9 through in the installed app and try Undo after a pull against a real
+  remote (Known issues #27). Still open from before: 0.8.5 on a real Windows machine (Known issues #22), and the
+  hands-on checks in Known issues #15, #17 and #20.
 
 ## Feature tracker
 
@@ -110,7 +108,18 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
 
 ## Work log
 
-### Session 24 — 2026-12-25 (0.8.9, branch `release/0.8.9`)
+### Session 24b — 2026-12-25 (fixes after 0.8.9, branch `fix/undo-preview`)
+
+- User asked whether 0.8.9 had any issues; a read of the new code found two, both confirmed and fixed with a
+  regression test each (`tests/undo_preview.rs`, now 15):
+  - The merge preview let a staged change in a file the merge doesn't touch through. Git refuses a merge that makes a
+    merge commit with anything staged (checked with plain git), so the preview said "No conflicts expected" and the
+    merge then failed. `blocked_by` now lists every staged file unless the merge is a fast-forward.
+  - Undo compared only the commit: on another branch at the same commit it would have moved that branch.
+    `undo_operation` now takes the point's branch and refuses on any other, and refuses an empty HEAD.
+- Checks: Rust 413 unit + 101 integration, vitest 365, typecheck, lint, fmt, clippy.
+
+### Session 24 — 2026-12-25 (0.8.9, released as `v0.8.9`)
 
 - User: "start doing the 0.8.9, test it and finish it with release notes and images". No 0.8.9 plan existed; asked,
   and the user picked two items from plan.md → 0.8.5 "Safety and understanding": preview before merge or rebase, and
@@ -135,6 +144,9 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
   timings on `main`). Three of five full runs passed, the last two in a row.
 - Not done: the installed desktop app clicked through; pull's Undo against a real remote (unit-level only: the same
   `undo_finish` path as merge).
+- **Released.** PR #34 merged (`1fc1379`), tag `v0.8.9`, `build-installers.yml` run 51733404792 passed every job and
+  published five installers and `latest.json` (seven platforms). The release body came from `CHANGELOG.md` with its four
+  pictures, and `latest.json`'s notes left them out.
 
 ### Session 23 — 2026-12-24 (0.8.8, branch `release/0.8.8`, committed, not pushed)
 

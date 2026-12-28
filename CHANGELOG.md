@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.0 — not released yet
+
+### Fixed
+- **The merge preview missed staged changes.** Git won't make a merge commit while anything is
+  staged, even a file the merge doesn't touch, so the preview said "No conflicts expected" and the
+  merge then failed. It now lists those files and keeps Merge off. A fast-forward still goes ahead.
+- **Undo could move the wrong branch.** It checked only the commit, so on another branch at the
+  same commit it would have moved that branch back. It now undoes only on the branch the operation
+  changed, and says so if you've switched.
+- **The merge preview ignored your `merge.ff` setting.** With `merge.ff = false` it promised a
+  fast-forward and let a staged file through, and Git then refused. With `merge.ff = only` it offered
+  a merge commit Git won't make. It now reads `merge.ff` and the branch's `mergeOptions`, says what Git
+  will really do, and keeps Merge off when Git would refuse.
+
 ## 0.8.9 — 2026-12-25
 
 See what a merge or rebase will do before it runs, and undo it afterwards with one click.

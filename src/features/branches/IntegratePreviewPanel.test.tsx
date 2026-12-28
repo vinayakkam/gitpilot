@@ -15,6 +15,7 @@ const base: IntegratePreview = {
   otherSide: 1,
   upToDate: false,
   fastForward: false,
+  ffOnlyRefused: false,
   unrelated: false,
   files: 3,
   conflicts: [],
@@ -93,4 +94,18 @@ test("many commits are listed in part, and counted", () => {
 test("no accessibility violations", async () => {
   const { container } = show({ ...base, conflicts: ["a.txt"], blockedBy: ["b.txt"] });
   await expectNoAxeViolations(container);
+});
+
+test("a merge Git is set to refuse (fast-forward only) says so and keeps the button off", () => {
+  const p = { ...base, ffOnlyRefused: true };
+  show(p);
+  expect(screen.getByText(/allow only fast-forward merges/)).toBeTruthy();
+  expect(screen.queryByText("No conflicts expected.")).toBeNull();
+  expect(previewBlocks(p)).toBe(true);
+});
+
+test("a merge that could fast-forward but is set to always make a merge commit says so", () => {
+  show({ ...base, otherSide: 0 });
+  expect(screen.getByText(/could just move ahead/)).toBeTruthy();
+  expect(screen.queryByText(/0 commits of its own/)).toBeNull();
 });
