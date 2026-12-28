@@ -442,6 +442,10 @@ Key decisions:
   `fastForward` is false when Git will make a merge commit anyway, and `ffOnlyRefused` keeps Merge off.
 - Versions compare as semver (`updates::compare_versions`): `0.8.6-2` is newer than `0.8.6-1`, `+build` is ignored.
 - `file_open_default` refuses symlinks and anything resolving outside the repository.
+- Partial staging/discarding is keyed by `Hunk.fingerprint` (FNV-1a of the raw hunk bytes) as well as the header: a
+  hunk rewritten in place keeps its `@@` line. The frontend must send the shown hunk's fingerprint. In
+  `patch_for_lines`, a "\ No newline" marker may only follow the last line of its side (`without_stray_markers`).
+- PR checkout never moves a branch that is checked out in another worktree (`pulls::worktree_with`).
 - Test collection is limited to `src/**` and `remote/src/**` in `vite.config.ts`: a git worktree under `.claude/`
   is a second copy of every test file.
 

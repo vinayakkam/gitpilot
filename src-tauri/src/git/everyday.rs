@@ -241,8 +241,25 @@ impl Repo<'_> {
         lines: Option<&[u32]>,
         backup_root: &Path,
     ) -> AppResult<Option<String>> {
+        self.discard_partial_checked(path, hunk_header, None, lines, backup_root)
+            .await
+    }
+
+    /// [`Repo::discard_partial`], refused when the hunk is no longer exactly the one with
+    /// `fingerprint`: what is thrown away must be what was shown.
+    pub async fn discard_partial_checked(
+        &self,
+        path: &str,
+        hunk_header: &str,
+        fingerprint: Option<&str>,
+        lines: Option<&[u32]>,
+        backup_root: &Path,
+    ) -> AppResult<Option<String>> {
         let path = v::rel_path(path)?;
         let raw = self.raw_diff(path, false, None).await?;
+        if !diff::hunk_unchanged(&raw, hunk_header, fingerprint) {
+            return Err(super::repo::changed_since_shown());
+        }
         let stale = || {
             AppError::new(
                 ErrorKind::InvalidInput,

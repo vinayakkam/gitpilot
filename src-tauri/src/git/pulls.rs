@@ -12,7 +12,7 @@ use ts_rs::TS;
 use super::repo::{Repo, NO_EXT};
 use super::runner::{RunOpts, NETWORK_TIMEOUT};
 use super::validate as v;
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 
 #[derive(Debug, Clone, Serialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -65,6 +65,24 @@ impl Repo<'_> {
         Ok((code == 0 && !name.is_empty()).then_some(name))
     }
 
+    /// The folder of another worktree that has `branch` checked out, if any.
+    async fn worktree_with(&self, branch: &str) -> Option<String> {
+        let (_, list) = self
+            .ro_text(&["worktree", "list", "--porcelain"], &[])
+            .await
+            .ok()?;
+        let want = format!("branch refs/heads/{branch}");
+        let mut dir = None;
+        for line in list.lines() {
+            if let Some(d) = line.strip_prefix("worktree ") {
+                dir = Some(d.to_string());
+            } else if line == want {
+                return dir;
+            }
+        }
+        None
+    }
+
     async fn exec(&self, args: &[&str]) -> AppResult<()> {
         self.git.run(self.path, args, RunOpts::default()).await?;
         Ok(())
@@ -95,6 +113,16 @@ impl Repo<'_> {
         let current = self.current_branch().await?;
         let on_it = current.as_deref() == Some(branch);
         let (mut updated, mut diverged) = (false, false);
+        // Checked out in another worktree, the branch can't be switched to here, and moving it
+        // with update-ref would leave that worktree's files behind: its status would show the
+        // pull request's changes undone, as if somebody had staged that.
+        if !on_it {
+            if let Some(dir) = self.worktree_with(branch).await {
+                return Err(AppError::invalid(format!(
+                    "{branch} is checked out in another worktree ({dir}). Open that worktree to update it there, or remove the worktree first."
+                )));
+            }
+        }
         if local != oid {
             let (code, _) = self
                 .ro_text(&["merge-base", "--is-ancestor", local, oid], &[1])

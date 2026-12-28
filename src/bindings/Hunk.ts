@@ -5,4 +5,10 @@ export type Hunk = {
 /**
  * The full `@@ … @@` line; used to identify the hunk for partial staging.
  */
-header: string, oldStart: number, oldLines: number, newStart: number, newLines: number, section: string, lines: Array<DiffLine>, };
+header: string, oldStart: number, oldLines: number, newStart: number, newLines: number, section: string, lines: Array<DiffLine>, 
+/**
+ * FNV-1a of this hunk's exact bytes, filled in by `Repo::file_diff`. Sent back when staging
+ * or discarding part of it, so a hunk that changed since it was shown is refused even when
+ * its `@@` line reads the same (an editor or an agent rewrote lines in place).
+ */
+fingerprint: string, };

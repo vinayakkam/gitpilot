@@ -79,12 +79,14 @@ pub async fn hunk_apply(
     id: i64,
     path: String,
     header: String,
+    fingerprint: Option<String>,
     unstage: bool,
 ) -> AppResult<()> {
     let lock = state.repo_lock(id);
     let _g = lock.lock().await;
     repo!(state, id, git, root, r);
-    r.apply_hunk(&path, &header, unstage).await
+    r.apply_hunk_checked(&path, &header, fingerprint.as_deref(), unstage)
+        .await
 }
 
 /// Destructive: the UI must confirm first. `confirmed` must be true.
@@ -173,13 +175,15 @@ pub async fn lines_apply(
     id: i64,
     path: String,
     header: String,
+    fingerprint: Option<String>,
     lines: Vec<u32>,
     unstage: bool,
 ) -> AppResult<()> {
     let lock = state.repo_lock(id);
     let _g = lock.lock().await;
     repo!(state, id, git, root, r);
-    r.apply_lines(&path, &header, &lines, unstage).await
+    r.apply_lines_checked(&path, &header, fingerprint.as_deref(), &lines, unstage)
+        .await
 }
 
 /// Staged files that would be committed with Windows (CRLF) line endings.
@@ -298,6 +302,7 @@ pub async fn discard_partial(
     id: i64,
     path: String,
     header: String,
+    fingerprint: Option<String>,
     lines: Option<Vec<u32>>,
     confirmed: bool,
 ) -> AppResult<Option<String>> {
@@ -305,8 +310,14 @@ pub async fn discard_partial(
     let lock = state.repo_lock(id);
     let _g = lock.lock().await;
     repo!(state, id, git, root, r);
-    r.discard_partial(&path, &header, lines.as_deref(), &state.backup_dir())
-        .await
+    r.discard_partial_checked(
+        &path,
+        &header,
+        fingerprint.as_deref(),
+        lines.as_deref(),
+        &state.backup_dir(),
+    )
+    .await
 }
 
 /// Stashes only the given files (all changes when `paths` is empty).

@@ -42,7 +42,7 @@ export function ChangesView() {
   const [discard, setDiscard] = useState<FileEntry[] | null>(null);
   const [ignoreFiles, setIgnoreFiles] = useState<FileEntry[] | null>(null);
   const [untrackOpen, setUntrackOpen] = useState(false);
-  const [partial, setPartial] = useState<{ path: string; header: string; lines: number[] | null } | null>(null);
+  const [partial, setPartial] = useState<{ path: string; header: string; fingerprint: string; lines: number[] | null } | null>(null);
   const [stashFiles, setStashFiles] = useState<FileEntry[] | null>(null);
   const [blame, setBlame] = useState<{ path: string; rev: string | null } | null>(null);
   const [explain, setExplain] = useState<ExplainRequest | null>(null);
@@ -137,28 +137,28 @@ export function ChangesView() {
       ? {
           label: (n: number) => `${focused.area === "staged" ? "Unstage" : "Stage"} ${n} ${n === 1 ? "line" : "lines"}`,
           icon: focused.area === "staged" ? unstageHunkIcon : stageHunkIcon,
-          run: (h: { header: string }, lines: number[]) =>
-            void run(focused.area === "staged" ? "Unstage lines" : "Stage lines", () => api.linesApply(id, focused.path, h.header, lines, focused.area === "staged")),
+          run: (h: { header: string; fingerprint: string }, lines: number[]) =>
+            void run(focused.area === "staged" ? "Unstage lines" : "Stage lines", () => api.linesApply(id, focused.path, h.header, h.fingerprint, lines, focused.area === "staged")),
         }
       : undefined;
 
   const hunkAction =
     focused?.area === "unstaged"
-      ? { label: "Stage hunk", icon: stageHunkIcon, run: (h: { header: string }) => void run("Stage hunk", () => api.hunkApply(id, focused.path, h.header, false)) }
+      ? { label: "Stage hunk", icon: stageHunkIcon, run: (h: { header: string; fingerprint: string }) => void run("Stage hunk", () => api.hunkApply(id, focused.path, h.header, h.fingerprint, false)) }
       : focused?.area === "staged"
-        ? { label: "Unstage hunk", icon: unstageHunkIcon, run: (h: { header: string }) => void run("Unstage hunk", () => api.hunkApply(id, focused.path, h.header, true)) }
+        ? { label: "Unstage hunk", icon: unstageHunkIcon, run: (h: { header: string; fingerprint: string }) => void run("Unstage hunk", () => api.hunkApply(id, focused.path, h.header, h.fingerprint, true)) }
         : undefined;
 
   const discardHunk =
     focused?.area === "unstaged"
-      ? { label: "Discard hunk", icon: <Undo2 size={13} />, run: (h: { header: string }) => setPartial({ path: focused.path, header: h.header, lines: null }) }
+      ? { label: "Discard hunk", icon: <Undo2 size={13} />, run: (h: { header: string; fingerprint: string }) => setPartial({ path: focused.path, header: h.header, fingerprint: h.fingerprint, lines: null }) }
       : undefined;
   const discardLines =
     focused?.area === "unstaged"
       ? {
           label: (n: number) => `Discard ${n} ${n === 1 ? "line" : "lines"}`,
           icon: <Undo2 size={13} />,
-          run: (h: { header: string }, lines: number[]) => setPartial({ path: focused.path, header: h.header, lines }),
+          run: (h: { header: string; fingerprint: string }, lines: number[]) => setPartial({ path: focused.path, header: h.header, fingerprint: h.fingerprint, lines }),
         }
       : undefined;
 
@@ -269,7 +269,7 @@ export function ChangesView() {
         confirmLabel="Discard"
         onConfirm={async () => {
           if (!partial) return;
-          const backup = await run("Discard", () => api.discardPartial(id, partial.path, partial.header, partial.lines), { rethrow: true });
+          const backup = await run("Discard", () => api.discardPartial(id, partial.path, partial.header, partial.fingerprint, partial.lines), { rethrow: true });
           notify({ tone: "success", title: "Changes discarded", body: backup ? `A copy of the file was saved to ${backup}` : undefined });
         }}
       >

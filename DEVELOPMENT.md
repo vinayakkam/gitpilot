@@ -131,6 +131,22 @@ Legend: [x] implemented & verified · [~] implemented, not fully verified · [-]
     `max_by`, which needed a consistent ordering. 7 more assertions.
   - `file_open_default` followed symlinks: a cloned repository's `notes.pdf` could be a link to anything, and the
     system opener may pick an app from the target. Links and paths resolving outside the repository are refused.
+- Second, deeper bug pass (user asked for more complex bugs), each reproduced against real repositories first:
+  - `diff::patch_for_lines`: an unselected deletion carrying "\ No newline at end of file" became context with the
+    marker still attached, mid-hunk, and `git apply` joined it to the next line. Staging `b` from `x⏎a` → `x⏎a⏎b⏎c`
+    staged `x⏎ab⏎`; discarding the restored line wrote `x⏎aa⏎b⏎c` into the working file. `without_stray_markers`
+    splits such a line into -/+ and keeps the marker only on the true last line of its side.
+  - Hunks were identified by their `@@` text alone, so a hunk rewritten in place after it was shown (same header)
+    was staged/discarded with content nobody saw. `Hunk.fingerprint` (FNV-1a of the raw hunk, set in `file_diff`);
+    `hunk_apply`, `lines_apply` and `discard_partial` take it and refuse a mismatch (`*_checked` Repo methods; the old
+    names wrap them without a check). `tests/partial_edges.rs`, 4 tests.
+  - `pulls::update_and_switch` moved a PR branch with update-ref while it was checked out in another worktree,
+    leaving that worktree's files behind; now refused, naming the worktree (`worktree_with`). Added to
+    `pull_requests_are_checked_out_without_losing_local_commits`.
+  - Rebase preview: untracked files that `other` brings in now block (Git refuses). 1 integration test.
+  - Known, not fixed: a file name that isn't valid UTF-8 shows in Changes but can't be staged (paths cross IPC as
+    strings, decoded lossily). Lock-less config writes (`identity_set`, `signing_*`) and `backup_delete` are
+    user-driven and low-risk.
   - Read and found sound: Undo's call sites and locking, the phone dispatcher (path validation, confirmed push,
     sensitive files), `gitpilot mcp`'s file checks, `rel_path` on Windows.
 

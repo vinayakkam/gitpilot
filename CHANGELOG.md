@@ -32,6 +32,18 @@ supporting GitPilot, and fixes.
   itself, or take back an "Always allow". Remote control's own state is now never taken from a window.
 - **A later pre-release of the same version wasn't offered.** With pre-releases on, `0.8.6-1` was never
   offered `0.8.6-2`. Versions are now compared the way semver orders them.
+- **Staging single lines could join two lines together.** In a file whose last line had no newline,
+  staging only some of the lines added after it put two lines on one (`a` and `b` staged as `ab`).
+  Unstaging or discarding the old last line did the same, in the index or in the file itself.
+- **Staging or discarding part of a file could act on lines you never saw.** If an editor or a coding
+  agent rewrote lines in place after the diff was shown, the hunk kept its `@@` line and the new
+  content was staged or thrown away. Each hunk now carries a fingerprint of exactly what was shown,
+  and anything else is refused with "modified since it was displayed".
+- **Checking out a pull request could disturb another worktree.** When its branch was checked out in
+  a second worktree, GitPilot moved the branch under that worktree's files, which then showed the
+  pull request's new commits as undone. It now says where the branch is checked out instead.
+- **The rebase preview missed untracked files in the way.** A rebase onto a branch that adds a file
+  you have as an untracked file is refused by Git; the preview now lists it and keeps Rebase off.
 - **Opening a document followed links.** A file in a cloned repository that is a link to somewhere else
   is no longer handed to another app.
 
