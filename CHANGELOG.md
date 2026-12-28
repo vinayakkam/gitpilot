@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 — not released yet
+## 0.9.0 — 2026-12-29
 
 The release candidate for 1.0: no new features from here on, only the last pieces for using and
 supporting GitPilot, and fixes.
