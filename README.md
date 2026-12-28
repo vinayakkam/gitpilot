@@ -4,7 +4,7 @@ A desktop Git manager for Windows and Linux. GitPilot shows exactly what changed
 
 Built with Tauri 2 (Rust) and React. It runs your installed `git` executable; nothing is simulated.
 
-> Status: v0.6.0. Linux is built and tested; Windows installers are built by the GitHub Actions workflow and have been used on Windows. See [Known limitations](#known-limitations).
+> Status: v0.9.0, the release candidate for 1.0. Linux is built and tested; Windows installers are built by the GitHub Actions workflow and have been used on Windows. See [Known limitations](#known-limitations).
 
 ## Features
 
@@ -24,7 +24,7 @@ Available now:
 - **AI commit messages (optional, off by default)** — OpenRouter (default: hundreds of models with one key, including free ones), your own Claude account through Claude Code (no API key), the Anthropic API, or any OpenAI-compatible API (OpenAI, Ollama, LM Studio…). Sends only the staged diff, skips files that look like secrets, never commits for you.
 - **Fix and reshape history safely** — amend or undo the last commit, edit commits (reorder, combine, reword, remove), reset a branch to any commit, and restore from automatic backups.
 - **Conflict resolver** — Keep mine / Keep theirs / Keep both per conflict or per file.
-- **Understand code** — blame, a commit graph, file-by-file compare of any two branches/tags/commits, and before/after image previews.
+- **Understand code** — blame, branch lanes in History, file-by-file compare of any two branches/tags/commits, and before/after image previews.
 - **Tags, stash selected files, discard single hunks or lines, and auto-refresh** when files change, plus **background fetch** (as often as every 15 seconds) that tells you when there's something to pull and when your pull request's checks or reviews change, optionally as desktop notifications.
 - **Fun mode (optional)** — haul a rope to pull, push a heavy car uphill to push, throw a ball for the dog to fetch and stamp to commit. The scene plays out the real result: the rope snaps when a pull fails, the car rolls back when a push is rejected. [See it in action](docs/media/fun-mode/).
 - **Token burner (optional)** — type what you want ("stage everything and commit with message Fix the login") and a pointer does it with GitPilot's own buttons while you watch. It asks before a commit, pull or push, pauses when you take over, and never discards, deletes or force-pushes. [Watch it](docs/media/token-burner/token-burner.mp4).
@@ -39,7 +39,6 @@ Available now:
 - **Control one computer from another** — the same pairing works between two copies of GitPilot: Remote computers lists the other machine's repositories, changes and recent commits, and can stage, commit, fetch, pull and push there. One code to pair, no account, and the relay still can't read a thing.
 - **Files** — the repository as a folder tree, an icon and colour per file format, each entry marked for what Git thinks of it (changed, untracked, ignored), and any file or folder openable in your editor. One folder is read at a time, so a huge repository opens as fast as a small one.
 - **A file's whole story** — pick a file and see every commit that ever touched it, newest first, with what each one did, the lines added and removed, and the diff. Renames are followed, and each row shows the name the file had then.
-- **Graph (still being worked on)** — the repository drawn as a tree: the first commit is the root, the trunk carries the bulk of the history, and every branch leaves it at an angle, thins as it goes, and either ends in a tip with its name on it or curves back in at a merge. Limb thickness is how much work hangs off it, so where the effort went is visible before you read a word.
 - **Who wrote it** — for any file, how much of it comes from a commit that credits an agent (Claude Code, Copilot, Cursor, Devin and the rest), broken down by who. Read from the commits, not the code, and it says plainly when nothing in the history credits one.
 - **Multiple windows** — open any repository in its own window; settings apply to all windows at once.
 - **Worktrees** — check out another branch in its own folder, open it, remove it safely, clean up deleted ones.
@@ -47,8 +46,14 @@ Available now:
 - **Git LFS** — see which file types are stored with LFS, track new ones, and get a warning when a repository needs LFS but it isn't installed.
 - **Signed commits** — set up SSH or GPG commit signing in a few clicks; History shows whether a commit's signature is verified.
 - **Updates in place, and a way back** — checks GitHub Releases and installs signed updates without uninstalling (Windows installers, AppImage, .deb, and the Arch package through pacman). You can turn one down without being asked about it again, and Settings lists earlier versions with the right file for how you installed. See [docs/UPDATES.md](docs/UPDATES.md).
+- **Look before you merge, and undo** — a merge or rebase shows the commits coming in, likely conflicts and anything Git would refuse before it starts; a pull, merge, rebase, cherry-pick or reset can be undone from its success message.
+- **Back up settings and copy diagnostics** — export your settings to a file and import them on another computer; copy a bug report with versions and recent errors, secrets removed.
 - **Command palette** (`Ctrl+K`) — actions, branches, repositories, file history and commit search.
 - Light, dark and system themes; accent colours (classic blue by default, presets or any custom colour); comfortable/compact density; keyboard navigation throughout.
+
+## Using GitPilot
+
+The [user guide](docs/USER_GUIDE.md) walks through everyday work, branches, undo and recovery, GitHub, AI help and the settings.
 
 ## Install
 

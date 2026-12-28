@@ -595,6 +595,7 @@ impl Repo<'_> {
                     new_path: Some(path.to_string()),
                     ..FileDiff::default()
                 });
+                diff::attach_fingerprints(&mut f, &raw);
                 self.attach_worktree_image(&mut f, path, area, orig_path)
                     .await;
                 Ok(f)
@@ -665,8 +666,24 @@ impl Repo<'_> {
     /// Stages (or, with `unstage`, unstages) a single hunk using `git apply --cached`.
     /// The patch is regenerated here, byte-exact, so the frontend only identifies the hunk.
     pub async fn apply_hunk(&self, path: &str, hunk_header: &str, unstage: bool) -> AppResult<()> {
+        self.apply_hunk_checked(path, hunk_header, None, unstage)
+            .await
+    }
+
+    /// [`Repo::apply_hunk`], refused when the hunk is no longer exactly the one with
+    /// `fingerprint` (see [`diff::Hunk::fingerprint`]).
+    pub async fn apply_hunk_checked(
+        &self,
+        path: &str,
+        hunk_header: &str,
+        fingerprint: Option<&str>,
+        unstage: bool,
+    ) -> AppResult<()> {
         let path = v::rel_path(path)?;
         let raw = self.raw_diff(path, unstage, None).await?;
+        if !diff::hunk_unchanged(&raw, hunk_header, fingerprint) {
+            return Err(changed_since_shown());
+        }
         let patch = diff::patch_for_hunk(&raw, hunk_header).ok_or_else(|| {
             AppError::new(
                 ErrorKind::InvalidInput,
@@ -1603,11 +1620,28 @@ impl Repo<'_> {
         lines: &[u32],
         unstage: bool,
     ) -> AppResult<()> {
+        self.apply_lines_checked(path, hunk_header, None, lines, unstage)
+            .await
+    }
+
+    /// [`Repo::apply_lines`], refused when the hunk is no longer exactly the one with
+    /// `fingerprint`: line numbers picked in one version of a hunk mean other lines in another.
+    pub async fn apply_lines_checked(
+        &self,
+        path: &str,
+        hunk_header: &str,
+        fingerprint: Option<&str>,
+        lines: &[u32],
+        unstage: bool,
+    ) -> AppResult<()> {
         let path = v::rel_path(path)?;
         if lines.is_empty() {
             return Err(AppError::invalid("Select at least one changed line."));
         }
         let raw = self.raw_diff(path, unstage, None).await?;
+        if !diff::hunk_unchanged(&raw, hunk_header, fingerprint) {
+            return Err(changed_since_shown());
+        }
         let patch = diff::patch_for_lines(&raw, hunk_header, lines, unstage).ok_or_else(|| {
             AppError::new(
                 ErrorKind::InvalidInput,
@@ -1704,6 +1738,14 @@ pub async fn global_identity(git: &Git) -> AppResult<Identity> {
 pub async fn git_version(git: &Git) -> AppResult<String> {
     let out = git.read(&std::env::temp_dir(), ["--version"]).await?;
     Ok(out.trim().trim_start_matches("git version ").to_string())
+}
+
+/// The refusal when a hunk changed between being shown and being acted on.
+pub(crate) fn changed_since_shown() -> AppError {
+    AppError::new(
+        ErrorKind::InvalidInput,
+        "This change was modified since it was displayed. Refresh and try again.",
+    )
 }
 
 pub(crate) fn chrono_stamp() -> String {

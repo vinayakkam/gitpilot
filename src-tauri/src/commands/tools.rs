@@ -50,11 +50,28 @@ pub fn file_open_default(
             "GitPilot opens documents and pictures in their own app; this file opens in your editor.",
         ));
     }
-    let file = state.repo_path(id)?.join(rel);
+    let root = state.repo_path(id)?;
+    let file = root.join(rel);
     if !file.is_file() {
         return Err(crate::error::AppError::new(
             crate::error::ErrorKind::PathNotFound,
             "That file isn't there any more.",
+        ));
+    }
+    // The extension is only a promise when the file is really that file. A symlink (or a folder
+    // that is one) can point anywhere, and the system's opener may then pick an app from what it
+    // points to; a repository someone else made can contain such a link.
+    let inside = match (file.canonicalize(), root.canonicalize()) {
+        (Ok(f), Ok(r)) => f.starts_with(&r),
+        _ => false,
+    };
+    let is_link = std::fs::symlink_metadata(&file)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(true);
+    if is_link || !inside {
+        return Err(crate::error::AppError::new(
+            crate::error::ErrorKind::InvalidInput,
+            "That file is a link to somewhere else, so GitPilot won't open it in another app. Open it in your editor instead.",
         ));
     }
     app.opener()

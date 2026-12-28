@@ -49,6 +49,10 @@ pub struct Hunk {
     pub new_lines: u32,
     pub section: String,
     pub lines: Vec<DiffLine>,
+    /// FNV-1a of this hunk's exact bytes, filled in by `Repo::file_diff`. Sent back when staging
+    /// or discarding part of it, so a hunk that changed since it was shown is refused even when
+    /// its `@@` line reads the same (an editor or an agent rewrote lines in place).
+    pub fingerprint: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, TS)]
@@ -164,6 +168,7 @@ fn parse_hunk_header(line: &str) -> Option<Hunk> {
         new_lines: nl,
         section,
         lines: Vec::new(),
+        fingerprint: String::new(),
     })
 }
 
@@ -329,6 +334,46 @@ pub fn split_raw_hunks(raw: &[u8]) -> Option<(&[u8], Vec<&[u8]>)> {
     Some((header, hunks))
 }
 
+/// A short, stable id for one raw hunk (`@@` line through its last line): FNV-1a, 64 bits.
+pub fn fingerprint(hunk: &[u8]) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in hunk {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+fn header_of(hunk: &[u8]) -> String {
+    let first = hunk.split(|&b| b == b'\n').next().unwrap_or(&[]);
+    String::from_utf8_lossy(first).trim_end().to_string()
+}
+
+/// Fills in each hunk's fingerprint from the raw diff it was parsed from.
+pub fn attach_fingerprints(f: &mut FileDiff, raw: &[u8]) {
+    let Some((_, hunks)) = split_raw_hunks(raw) else {
+        return;
+    };
+    for h in &mut f.hunks {
+        let wanted = h.header.trim_end();
+        if let Some(r) = hunks.iter().find(|r| header_of(r) == wanted) {
+            h.fingerprint = fingerprint(r);
+        }
+    }
+}
+
+/// True when the hunk with this header in `raw` is still exactly the one that was shown, or when
+/// the caller has no fingerprint to check (older callers, tests).
+pub fn hunk_unchanged(raw: &[u8], hunk_header: &str, expected: Option<&str>) -> bool {
+    let Some(expected) = expected.filter(|e| !e.is_empty()) else {
+        return true;
+    };
+    let wanted = hunk_header.trim_end();
+    split_raw_hunks(raw)
+        .and_then(|(_, hunks)| hunks.into_iter().find(|r| header_of(r) == wanted))
+        .is_some_and(|r| fingerprint(r) == expected)
+}
+
 /// Builds a one-hunk patch whose `@@` line matches `hunk_header` exactly.
 pub fn patch_for_hunk(raw: &[u8], hunk_header: &str) -> Option<Vec<u8>> {
     let (header, hunks) = split_raw_hunks(raw)?;
@@ -392,18 +437,13 @@ pub fn patch_for_lines(
         });
     }
 
-    let mut out: Vec<Vec<u8>> = Vec::new();
+    // (prefix, text after the prefix, "\ No newline" marker)
+    let mut out: Vec<PatchLine> = Vec::new();
     let (mut old_n, mut new_n, mut picked) = (0u32, 0u32, 0u32);
-    let emit = |item: &Item, as_context: bool, out: &mut Vec<Vec<u8>>| {
-        let mut l = item.line.to_vec();
-        if as_context {
-            l[0] = b' ';
-        }
-        out.push(l);
-        if let Some(m) = item.marker {
-            out.push(m.to_vec());
-        }
-    };
+    fn emit<'a>(item: &Item<'a>, as_context: bool, out: &mut Vec<PatchLine<'a>>) {
+        let prefix = if as_context { b' ' } else { item.line[0] };
+        out.push((prefix, &item.line[1..], item.marker));
+    }
 
     // Walk change blocks (runs of - and + lines). Within a block, deletion k pairs with addition k,
     // so keeping a deletion while staging a replacement leaves lines in their natural order.
@@ -474,11 +514,45 @@ pub fn patch_for_lines(
     let mut patch = header.to_vec();
     patch.extend_from_slice(new_head.as_bytes());
     patch.push(b'\n');
-    for l in out {
-        patch.extend_from_slice(&l);
+    for (prefix, text, marker) in without_stray_markers(out) {
+        patch.push(prefix);
+        patch.extend_from_slice(text);
         patch.push(b'\n');
+        if let Some(m) = marker {
+            patch.extend_from_slice(m);
+            patch.push(b'\n');
+        }
     }
     Some(patch)
+}
+
+/// "\ No newline at end of file" says the line before it is the last of its side and has no
+/// newline. A line that lost its newline in one side only (the old file's last line, kept while
+/// lines are staged after it) arrives here as context still carrying the marker, in the middle
+/// of the hunk, and `git apply` then joins it to the next line: "a" and "b" staged as "ab".
+///
+/// Such a line is written as a removal and an addition of the same text instead, and only the one
+/// that really is the last line of its side keeps the marker.
+type PatchLine<'a> = (u8, &'a [u8], Option<&'a [u8]>);
+
+fn without_stray_markers(out: Vec<PatchLine<'_>>) -> Vec<PatchLine<'_>> {
+    let last_old = out.iter().rposition(|(p, _, _)| *p != b'+');
+    let last_new = out.iter().rposition(|(p, _, _)| *p != b'-');
+    let mut fixed = Vec::with_capacity(out.len() + 1);
+    for (i, (prefix, text, marker)) in out.into_iter().enumerate() {
+        let is_last_old = Some(i) == last_old;
+        let is_last_new = Some(i) == last_new;
+        match (prefix, marker) {
+            (b' ', Some(m)) if !(is_last_old && is_last_new) => {
+                fixed.push((b'-', text, is_last_old.then_some(m)));
+                fixed.push((b'+', text, is_last_new.then_some(m)));
+            }
+            (b'-', Some(_)) if !is_last_old => fixed.push((b'-', text, None)),
+            (b'+', Some(_)) if !is_last_new => fixed.push((b'+', text, None)),
+            (prefix, marker) => fixed.push((prefix, text, marker)),
+        }
+    }
+    fixed
 }
 
 /// Builds a diff for an untracked file by reading it, without invoking git.
@@ -535,6 +609,7 @@ pub fn untracked_file_diff(path: &str, content: &[u8]) -> FileDiff {
         new_lines: n,
         section: String::new(),
         lines,
+        fingerprint: String::new(),
     });
     f
 }
@@ -604,6 +679,7 @@ pub fn conflict_file_view(path: &str, content: &[u8]) -> FileDiff {
         new_lines: n,
         section: String::new(),
         lines,
+        fingerprint: String::new(),
     });
     f
 }

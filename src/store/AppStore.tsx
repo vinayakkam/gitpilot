@@ -5,6 +5,7 @@ import type { RepoRecord } from "@/bindings/RepoRecord";
 import type { RepoStatus } from "@/bindings/RepoStatus";
 import type { Settings } from "@/bindings/Settings";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { recordError } from "@/lib/recentErrors";
 import { applyAccent } from "@/lib/accent";
 import { LINK_FAILED_EVENT } from "@/lib/links";
 import { api, onProgress } from "@/lib/api";
@@ -115,6 +116,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const notify = useCallback((t: Omit<Toast, "id">) => {
     const id = ++toastId;
+    if (t.tone === "error") recordError(t.title, t.error, t.body);
     setToasts((ts) => [...ts.slice(-3), { ...t, id }]);
     if (t.tone !== "error") window.setTimeout(() => setToasts((ts) => ts.filter((x) => x.id !== id)), t.action ? 8000 : 3500);
   }, []);

@@ -281,8 +281,29 @@ impl Repo<'_> {
             .files
             .iter()
             .filter(|f| matches!(f.area, Area::Staged | Area::Unstaged | Area::Conflicted));
+        // A rebase first checks out `other`, so an untracked file where `other` has one stops it
+        // too ("untracked working tree files would be overwritten").
+        let incoming: BTreeSet<String> = if kind == IntegrateKind::Rebase && !unrelated {
+            self.read(["diff", "--name-only", "-z", &base, other, "--"])
+                .await
+                .unwrap_or_default()
+                .split('\0')
+                .filter(|p| !p.is_empty())
+                .map(str::to_string)
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
         let blocked_by: BTreeSet<String> = match kind {
-            IntegrateKind::Rebase => dirty_tracked.map(|f| f.path.clone()).collect(),
+            IntegrateKind::Rebase => dirty_tracked
+                .map(|f| f.path.clone())
+                .chain(
+                    st.files
+                        .iter()
+                        .filter(|f| f.area == Area::Untracked && incoming.contains(&f.path))
+                        .map(|f| f.path.clone()),
+                )
+                .collect(),
             // Files the merge changes, whatever their state; and for a merge that makes a merge
             // commit, anything staged at all: Git refuses rather than record it in that commit.
             IntegrateKind::Merge => st

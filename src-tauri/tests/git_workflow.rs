@@ -1835,6 +1835,45 @@ async fn pull_requests_are_checked_out_without_losing_local_commits() {
         .unwrap();
     assert!(c.diverged && !c.updated);
     assert_eq!(head(&g, &b).await, mine, "local commit kept");
+
+    // pr-1 checked out in another worktree, and the author pushes again: pr-1 isn't moved under
+    // that worktree's files (its status would show the new commit undone), and it says where.
+    g.run(
+        &a,
+        [
+            "push",
+            "--force",
+            "origin",
+            &format!("{pr1b}:refs/pull/1/head"),
+        ],
+        Default::default(),
+    )
+    .await
+    .unwrap();
+    g.run(&b, ["reset", "-q", "--hard", &pr1], Default::default())
+        .await
+        .unwrap();
+    rb.branch_switch("main").await.unwrap();
+    let other = parent.path().join("other-worktree");
+    g.run(
+        &b,
+        ["worktree", "add", "-q", other.to_str().unwrap(), "pr-1"],
+        Default::default(),
+    )
+    .await
+    .unwrap();
+    let e = rb
+        .checkout_pull_head("origin", 1, None, |_| {})
+        .await
+        .unwrap_err();
+    assert!(
+        e.message.contains("checked out in another worktree"),
+        "{}",
+        e.message
+    );
+    assert_eq!(head(&g, &other).await, pr1, "pr-1 not moved");
+    let st = g.read(&other, ["status", "--porcelain"]).await.unwrap();
+    assert!(st.trim().is_empty(), "the other worktree is clean: {st:?}");
 }
 
 /// Needs network access: `cargo test -- --ignored live_github`.

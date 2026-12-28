@@ -7,6 +7,7 @@ pub mod claude_sessions;
 pub mod cli;
 mod commands;
 pub mod db;
+pub mod diagnostics;
 pub mod editors;
 pub mod error;
 pub mod extend;
@@ -64,6 +65,9 @@ pub fn run() {
             commands::app::app_info,
             commands::app::settings_get,
             commands::app::settings_save,
+            commands::app::settings_export,
+            commands::app::settings_import,
+            commands::app::diagnostics_report,
             commands::app::secret_status,
             commands::app::secret_set,
             commands::app::secret_clear,

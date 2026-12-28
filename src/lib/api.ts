@@ -3,6 +3,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isMainWindow } from "./windows";
 import type { AiProviderKind } from "@/bindings/AiProviderKind";
+import type { RecentError } from "@/bindings/RecentError";
 import type { AiSuggestions } from "@/bindings/AiSuggestions";
 import type { AiText } from "@/bindings/AiText";
 import type { AppInfo } from "@/bindings/AppInfo";
@@ -104,6 +105,12 @@ export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   settingsGet: () => invoke<Settings>("settings_get"),
   settingsSave: (settings: Settings) => invoke<Settings>("settings_save", { settings }),
+  /** Writes the portable settings to Downloads (or home) and returns the file's path. */
+  settingsExport: () => invoke<string>("settings_export"),
+  /** Replaces the preferences with a file's, keeping this computer's own parts. */
+  settingsImport: (path: string) => invoke<Settings>("settings_import", { path }),
+  /** A plain-text report for bug reports, secrets and the home folder removed. */
+  diagnosticsReport: (errors: RecentError[]) => invoke<string>("diagnostics_report", { errors }),
   secretStatus: (provider: AiProviderKind) => invoke<KeyStatus>("secret_status", { provider }),
   secretSet: (provider: AiProviderKind, key: string) => invoke<KeyStatus>("secret_set", { provider, key }),
   secretClear: (provider: AiProviderKind) => invoke<KeyStatus>("secret_clear", { provider }),
@@ -148,8 +155,9 @@ export const api = {
   lastCommit: (id: number) => invoke<LastCommit | null>("last_commit", { id }),
   commitAmend: (id: number, message: string, confirmedPushed: boolean) => invoke<string>("commit_amend", { id, message, confirmedPushed }),
   commitUndo: (id: number, confirmedPushed: boolean) => invoke<string>("commit_undo", { id, confirmedPushed }),
-  discardPartial: (id: number, path: string, header: string, lines: number[] | null) =>
-    invoke<string | null>("discard_partial", { id, path, header, lines, confirmed: true }),
+  /** `fingerprint` is the shown hunk's: the backend refuses if the hunk changed since. */
+  discardPartial: (id: number, path: string, header: string, fingerprint: string, lines: number[] | null) =>
+    invoke<string | null>("discard_partial", { id, path, header, fingerprint, lines, confirmed: true }),
   stashPaths: (id: number, message: string, includeUntracked: boolean, paths: string[]) =>
     invoke<void>("stash_paths", { id, message, includeUntracked, paths }),
   fileBlame: (id: number, path: string, rev: string | null) => invoke<BlameResult>("file_blame", { id, path, rev }),
@@ -223,8 +231,8 @@ export const api = {
   eolCheck: (id: number) => invoke<EolReport>("eol_check", { id }),
   eolFix: (id: number, paths: string[]) => invoke<number>("eol_fix", { id, paths }),
   eolAddGitattributes: (id: number) => invoke<boolean>("eol_add_gitattributes", { id }),
-  hunkApply: (id: number, path: string, header: string, unstage: boolean) =>
-    invoke<void>("hunk_apply", { id, path, header, unstage }),
+  hunkApply: (id: number, path: string, header: string, fingerprint: string, unstage: boolean) =>
+    invoke<void>("hunk_apply", { id, path, header, fingerprint, unstage }),
   discardTracked: (id: number, paths: string[]) =>
     invoke<DiscardResult>("discard_tracked", { id, paths, confirmed: true }),
   discardUntracked: (id: number, paths: string[]) =>
@@ -234,8 +242,8 @@ export const api = {
   identitySet: (id: number, name: string, email: string, global: boolean) =>
     invoke<void>("identity_set", { id, name, email, global }),
   filesSearch: (id: number, query: string) => invoke<string[]>("files_search", { id, query }),
-  linesApply: (id: number, path: string, header: string, lines: number[], unstage: boolean) =>
-    invoke<void>("lines_apply", { id, path, header, lines, unstage }),
+  linesApply: (id: number, path: string, header: string, fingerprint: string, lines: number[], unstage: boolean) =>
+    invoke<void>("lines_apply", { id, path, header, fingerprint, lines, unstage }),
 
   // history
   // The content and date filters are optional; the backend defaults them.

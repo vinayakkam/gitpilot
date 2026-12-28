@@ -597,3 +597,28 @@ async fn merge_ff_only_refuses_branches_that_have_diverged() {
         .unwrap();
     assert!(!p.ff_only_refused, "{p:?}");
 }
+
+#[tokio::test]
+async fn an_untracked_file_the_other_branch_adds_blocks_a_rebase() {
+    let g = git();
+    let (_d, root) = new_repo(&g).await;
+    let r = Repo {
+        git: &g,
+        path: &root,
+    };
+    two_branches(&r).await;
+    // feature gets new.txt; main has its own commit and an untracked new.txt.
+    r.branch_switch("feature").await.unwrap();
+    commit(&r, "new.txt", "from feature\n", "feature: new").await;
+    r.branch_switch("main").await.unwrap();
+    commit(&r, "c.txt", "main's own\n", "main: c").await;
+    write(&root, "new.txt", "mine, untracked\n");
+
+    let p = r
+        .integrate_preview("feature", IntegrateKind::Rebase)
+        .await
+        .unwrap();
+    assert_eq!(p.blocked_by, vec!["new.txt"]);
+    assert!(r.rebase("feature").await.is_err(), "and Git does refuse it");
+    assert_eq!(read(&root, "new.txt"), "mine, untracked\n");
+}

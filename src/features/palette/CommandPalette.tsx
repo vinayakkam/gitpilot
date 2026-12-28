@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AppWindow,
+  BookOpen,
+  ClipboardCopy,
   ArrowDownToLine,
   ArrowUpFromLine,
   Code,
@@ -22,12 +24,14 @@ import type { Branch } from "@/bindings/Branch";
 import type { CommitSummary } from "@/bindings/CommitSummary";
 import type { Remote } from "@/bindings/Remote";
 import { cx } from "@/components/ui/cx";
+import { openLink } from "@/lib/links";
 import { Kbd } from "@/components/ui/Misc";
 import { SECTIONS } from "@/components/layout/Sidebar";
 import { Spinner } from "@/components/ui/Spinner";
 import { NewBranchDialog } from "@/features/branches/NewBranchDialog";
 import { useBranchSwitch } from "@/features/branches/useBranchSwitch";
 import { usePull } from "@/features/sync/usePull";
+import { USER_GUIDE_URL, copyDiagnostics } from "@/features/settings/copyDiagnostics";
 import { useRepoActions } from "@/features/onboarding/RepoActions";
 import { ASSISTANT_TOOLS } from "@/features/assistant/tools";
 import { api } from "@/lib/api";
@@ -154,6 +158,8 @@ export function CommandPalette() {
       { id: "clone", group: "Repositories", label: "Clone a repository…", icon: <DownloadCloud size={15} />, run: startClone },
       { id: "create", group: "Repositories", label: "Create a new repository…", icon: <FolderPlus size={15} />, run: () => void createNew() },
       { id: "settings", group: "App", label: "Settings", hint: `${modKey}+,`, icon: <SettingsIcon size={15} />, run: () => store.setPage("settings") },
+      { id: "user-guide", group: "App", label: "User guide", icon: <BookOpen size={15} />, run: () => void openLink(USER_GUIDE_URL) },
+      { id: "diagnostics", group: "App", label: "Copy diagnostics for a bug report", icon: <ClipboardCopy size={15} />, run: () => void copyDiagnostics(store.notify) },
     );
     const filtered = out.filter((i) => match(i.label) || (i.group === "Repositories" && i.hint && match(i.hint)));
     for (const p of files)

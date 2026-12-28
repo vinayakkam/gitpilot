@@ -21,6 +21,8 @@ import { AppearancePane } from "./AppearancePane";
 import { ExtendPane } from "./ExtendPane";
 import { ClaudeAccount } from "./ClaudeAccount";
 import { SigningSettings } from "./SigningSettings";
+import { SettingsBackup } from "./SettingsBackup";
+import { Diagnostics } from "./Diagnostics";
 import { GitHubAccountCard } from "@/features/github/GitHubAccountCard";
 import { RemotePane } from "./RemotePane";
 import { githubAccountChanged } from "@/features/github/useGitHubAccount";
@@ -29,7 +31,7 @@ import { Group, PaneHeader, TextSetting, type PaneProps } from "./parts";
 
 /** Sections, in order, with words people might search for. */
 const TABS: { id: SettingsTab; label: string; icon: ReactNode; keywords: string }[] = [
-  { id: "general", label: "General", icon: <Settings2 size={15} />, keywords: "startup reopen last repository notifications success toast repositories auto refresh watch files changes fetch background remote new commits interval tips beginner help explain" },
+  { id: "general", label: "General", icon: <Settings2 size={15} />, keywords: "startup reopen last repository notifications success toast repositories auto refresh watch files changes fetch background remote new commits interval tips beginner help explain export import backup copy move another computer settings file" },
   { id: "appearance", label: "Appearance", icon: <Palette size={15} />, keywords: "theme dark light system accent colour color blue custom density compact diff layout side by side unified syntax highlighting" },
   { id: "git", label: "Git", icon: <GitBranch size={15} />, keywords: "git executable path identity name email initial branch main pull strategy fast-forward merge rebase commit message conventional line endings crlf lf gitattributes windows github pull request context signing sign gpg ssh key verified signature editor vscode code zed sublime jetbrains antigravity merge tool mergetool meld kdiff3 terminal" },
   { id: "github", label: "GitHub", icon: <GitPullRequest size={15} />, keywords: "github account sign in login token personal access oauth device pull requests clone repositories client id" },
@@ -38,7 +40,7 @@ const TABS: { id: SettingsTab; label: string; icon: ReactNode; keywords: string 
   { id: "claude", label: "Coding assistant", icon: <Terminal size={15} />, keywords: "assistant claude code opencode open code account sign in login subscription terminal executable path launch prompt" },
   { id: "extend", label: "Command line and MCP", icon: <Terminal size={15} />, keywords: "cli command line terminal gitpilot shell path mcp model context protocol server claude code opencode agent tools integration install launcher" },
   { id: "updates", label: "Updates", icon: <Download size={15} />, keywords: "update version check automatic install restart release" },
-  { id: "about", label: "About", icon: <Info size={15} />, keywords: "about version platform data folder backups website github" },
+  { id: "about", label: "About", icon: <Info size={15} />, keywords: "about version platform data folder backups website github help user guide manual documentation diagnostics bug report issue copy" },
 ];
 
 export function SettingsView() {
@@ -174,6 +176,9 @@ function GeneralPane({ settings, set }: PaneProps) {
           <p className="text-base text-muted">{repos.length} registered.</p>
           <Button size="sm" onClick={() => setPage("repositories")}>Manage repositories</Button>
         </div>
+      </Group>
+      <Group title="Back up settings">
+        <SettingsBackup />
       </Group>
     </>
   );
@@ -442,6 +447,9 @@ function AboutPane() {
           <Button size="sm" variant="ghost" onClick={() => void openLink("https://github.com/vinayakkam/gitpilot/releases")}>Release notes</Button>
         </div>
         <p className="text-sm text-faint">Made by OLIT Technologies.</p>
+      </Group>
+      <Group title="Help and bug reports">
+        <Diagnostics />
       </Group>
     </>
   );

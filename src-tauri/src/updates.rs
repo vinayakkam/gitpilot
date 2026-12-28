@@ -279,28 +279,66 @@ pub fn parse_releases(
 /// Written out rather than pulled in: the only versions it ever sees are GitPilot's own tags,
 /// and a dependency for `a.b.c` plus an optional suffix is not worth the supply chain.
 pub fn newer_than(candidate: &str, running: &str) -> bool {
-    fn parts(v: &str) -> (Vec<u32>, bool) {
-        let (core, rest) = match v.split_once(['-', '+']) {
-            Some((c, r)) => (c, !r.is_empty()),
-            None => (v, false),
+    compare_versions(candidate, running) == std::cmp::Ordering::Greater
+}
+
+/// Orders two versions the way semver does: numbers by number, then a release above its own
+/// pre-releases, then pre-releases by their dot-separated parts (`-2` above `-1`, `beta.10`
+/// above `beta.2`, a number below a word). Build metadata (`+…`) is ignored.
+pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    fn parts(v: &str) -> (Vec<u32>, Option<&str>) {
+        let v = v.trim().trim_start_matches('v');
+        let v = v.split_once('+').map_or(v, |(c, _)| c);
+        let (core, pre) = match v.split_once('-') {
+            Some((c, p)) if !p.is_empty() => (c, Some(p)),
+            Some((c, _)) => (c, None),
+            None => (v, None),
         };
         let nums = core
             .split('.')
             .map(|p| p.trim().parse::<u32>().unwrap_or(0))
             .collect();
-        (nums, rest)
+        (nums, pre)
     }
-    let (a, a_pre) = parts(candidate.trim().trim_start_matches('v'));
-    let (b, b_pre) = parts(running.trim().trim_start_matches('v'));
-    for i in 0..a.len().max(b.len()) {
-        let x = a.get(i).copied().unwrap_or(0);
-        let y = b.get(i).copied().unwrap_or(0);
-        if x != y {
-            return x > y;
+    let (an, ap) = parts(a);
+    let (bn, bp) = parts(b);
+    for i in 0..an.len().max(bn.len()) {
+        let o = an
+            .get(i)
+            .copied()
+            .unwrap_or(0)
+            .cmp(&bn.get(i).copied().unwrap_or(0));
+        if o != Ordering::Equal {
+            return o;
         }
     }
-    // Same numbers: a release is newer than its own pre-release, and nothing else differs.
-    b_pre && !a_pre
+    match (ap, bp) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Greater,
+        (Some(_), None) => Ordering::Less,
+        (Some(x), Some(y)) => {
+            let (mut xs, mut ys) = (x.split('.'), y.split('.'));
+            loop {
+                match (xs.next(), ys.next()) {
+                    (None, None) => return Ordering::Equal,
+                    (None, Some(_)) => return Ordering::Less,
+                    (Some(_), None) => return Ordering::Greater,
+                    (Some(p), Some(q)) => {
+                        let o = match (p.parse::<u64>(), q.parse::<u64>()) {
+                            (Ok(m), Ok(n)) => m.cmp(&n),
+                            (Ok(_), Err(_)) => Ordering::Less,
+                            (Err(_), Ok(_)) => Ordering::Greater,
+                            (Err(_), Err(_)) => p.cmp(q),
+                        };
+                        if o != Ordering::Equal {
+                            return o;
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The newest published version, or `None` when the running one is already it.
@@ -318,13 +356,7 @@ pub fn newest_of(
         .iter()
         .filter(|r| include_prereleases || !r.prerelease)
         .filter(|r| newer_than(&r.version, running))
-        .max_by(|a, b| {
-            if newer_than(&a.version, &b.version) {
-                std::cmp::Ordering::Greater
-            } else {
-                std::cmp::Ordering::Less
-            }
-        })
+        .max_by(|a, b| compare_versions(&a.version, &b.version))
         .cloned()
 }
 
@@ -470,7 +502,19 @@ mod version_tests {
         assert!(newer_than("0.9.0-beta.1", "0.8.2"));
         assert!(newer_than("0.9.0", "0.9.0-beta.1"));
         assert!(!newer_than("0.9.0-beta.1", "0.9.0"));
-        assert!(!newer_than("0.9.0-beta.1", "0.9.0-beta.2")); // same numbers, both pre: neither
+        assert!(!newer_than("0.9.0-beta.1", "0.9.0-beta.2"));
+        // A later pre-release of the same version is newer: 0.8.6-1 is offered 0.8.6-2.
+        assert!(newer_than("0.9.0-beta.2", "0.9.0-beta.1"));
+        assert!(newer_than("0.8.6-2", "0.8.6-1"));
+        assert!(newer_than("0.9.0-beta.10", "0.9.0-beta.2"));
+        assert!(
+            newer_than("0.9.0-beta", "0.9.0-1"),
+            "a word sorts above a number"
+        );
+        assert!(newer_than("0.9.0-1.1", "0.9.0-1"));
+        // Build metadata is not a pre-release.
+        assert!(!newer_than("0.9.0", "0.9.0+abc"));
+        assert!(!newer_than("0.9.0+abc", "0.9.0"));
     }
 
     fn rel(version: &str, prerelease: bool) -> PastRelease {
