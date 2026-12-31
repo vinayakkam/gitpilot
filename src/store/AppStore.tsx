@@ -11,6 +11,7 @@ import { LINK_FAILED_EVENT } from "@/lib/links";
 import { api, onProgress } from "@/lib/api";
 import { toAppError } from "@/lib/errors";
 import { windowRepoId } from "@/lib/windows";
+import { embedded, embedRepo, embedSection, embedTheme } from "@/lib/embed";
 
 export type Section = "overview" | "changes" | "history" | "files" | "branches" | "remotes" | "assistant" | "pulls";
 export type Page = "repo" | "repositories" | "computers" | "settings";
@@ -241,11 +242,15 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       try {
         const [s, list] = await Promise.all([api.settingsGet(), api.repoList()]);
         setSettings(s);
-        setRepos(list);
+        // Inside another app: the repository of the folder open there, added if it's new.
+        const asked = embedRepo ? await api.repoAdd(embedRepo).catch(() => null) : null;
+        setRepos(asked && !list.some((r) => r.id === asked.id) ? await api.repoList() : list);
         api.appInfo().then(setInfo, () => undefined);
         // A repository window shows its own repository; the main window reopens the last one.
         const own = windowRepoId();
-        const last = own != null ? list.find((r) => r.id === own) : s.reopenLastRepo ? list.find((r) => r.id === s.lastRepoId && r.available) : undefined;
+        // When that folder isn't a repository, the list of them, not whichever was open last.
+        const last = embedRepo ? asked : own != null ? list.find((r) => r.id === own) : s.reopenLastRepo ? list.find((r) => r.id === s.lastRepoId && r.available) : undefined;
+        if (asked && embedSection) setSection(embedSection as Section);
         if (last) void openRepo(last.id);
         else setPage(list.length ? "repositories" : "repo");
       } catch (e) {
@@ -323,6 +328,19 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     };
   }, [activeId, autoRefresh, refreshStatus]);
 
+  // Inside another app, it can show a section of the open repository, as its own commands do.
+  useEffect(() => {
+    if (!embedded) return;
+    const host = window as unknown as { gitpilotShow?: (section: string) => void };
+    host.gitpilotShow = (s) => {
+      setPage("repo");
+      setSection(s as Section);
+    };
+    return () => {
+      delete host.gitpilotShow;
+    };
+  }, []);
+
   // Theme + density.
   useEffect(() => {
     if (!settings) return;
@@ -330,7 +348,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     root.dataset.density = settings.density;
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const apply = () => {
-      const theme = settings.theme === "system" ? (mq.matches ? "dark" : "light") : settings.theme;
+      // Inside another app, GitPilot looks like the rest of it.
+      const theme = embedTheme === "dark" || embedTheme === "light" ? embedTheme : settings.theme === "system" ? (mq.matches ? "dark" : "light") : settings.theme;
       root.dataset.theme = theme;
       applyAccent(root, settings.accent, theme);
     };

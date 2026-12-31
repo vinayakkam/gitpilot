@@ -27,6 +27,7 @@ import { GitHubAccountCard } from "@/features/github/GitHubAccountCard";
 import { RemotePane } from "./RemotePane";
 import { githubAccountChanged } from "@/features/github/useGitHubAccount";
 import { Group, PaneHeader, TextSetting, type PaneProps } from "./parts";
+import { embedded } from "@/lib/embed";
 
 
 /** Sections, in order, with words people might search for. */
@@ -43,15 +44,18 @@ const TABS: { id: SettingsTab; label: string; icon: ReactNode; keywords: string 
   { id: "about", label: "About", icon: <Info size={15} />, keywords: "about version platform data folder backups website github help user guide manual documentation diagnostics bug report issue copy" },
 ];
 
+/** Inside another app, remote control stays with the program, and updates come with the app. */
+const OWN_TABS = embedded ? TABS.filter((t) => t.id !== "remote" && t.id !== "updates") : TABS;
+
 export function SettingsView() {
   const { settings, saveSettings, settingsTab: tab, setSettingsTab: setTab } = useStore();
   const [query, setQuery] = useState("");
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return TABS;
+    if (!q) return OWN_TABS;
     const words = q.split(/\s+/);
-    return TABS.filter((t) => words.every((w) => `${t.label} ${t.keywords}`.toLowerCase().includes(w)));
+    return OWN_TABS.filter((t) => words.every((w) => `${t.label} ${t.keywords}`.toLowerCase().includes(w)));
   }, [query]);
   const active = visible.some((t) => t.id === tab) ? tab : (visible[0]?.id ?? tab);
 

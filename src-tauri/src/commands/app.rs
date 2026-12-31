@@ -35,7 +35,7 @@ pub async fn app_info(app: AppHandle, state: State<'_, AppState>) -> AppResult<A
     };
     Ok(AppInfo {
         // Same source the updater compares against (tauri.conf.json "version").
-        version: app.package_info().version.to_string(),
+        version: crate::embed::version(&app),
         os: std::env::consts::OS.to_string(),
         git_path,
         git_version,
@@ -91,7 +91,7 @@ pub fn update_support() -> crate::updates::UpdateSupport {
 /// Every published version, newest first, so someone can go back to one that worked for them.
 #[tauri::command]
 pub async fn update_versions(app: tauri::AppHandle) -> AppResult<Vec<crate::updates::PastRelease>> {
-    let running = app.package_info().version.to_string();
+    let running = crate::embed::version(&app);
     crate::updates::past_releases(&running).await
 }
 /// The newest published version, or nothing when this is already it.
@@ -104,7 +104,7 @@ pub async fn update_newest(
     state: State<'_, AppState>,
     app: tauri::AppHandle,
 ) -> AppResult<Option<crate::updates::PastRelease>> {
-    let running = app.package_info().version.to_string();
+    let running = crate::embed::version(&app);
     let wants_pre = state.settings().prerelease_updates;
     let all = crate::updates::past_releases(&running).await?;
     Ok(crate::updates::newest_of(&all, &running, wants_pre))
@@ -143,7 +143,7 @@ pub async fn update_install_pacman(
 pub fn settings_export(app: AppHandle, state: State<'_, AppState>) -> AppResult<String> {
     let text = crate::diagnostics::export_text(
         &state.settings(),
-        &app.package_info().version.to_string(),
+        &crate::embed::version(&app),
     )?;
     let dir = dirs::download_dir()
         .filter(|d| d.is_dir())
@@ -205,7 +205,7 @@ pub async fn diagnostics_report(
         None
     };
     let facts = crate::diagnostics::Facts {
-        version: app.package_info().version.to_string(),
+        version: crate::embed::version(&app),
         install_kind: crate::updates::support().install_kind,
         os: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),

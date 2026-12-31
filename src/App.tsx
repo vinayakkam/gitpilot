@@ -29,6 +29,7 @@ import { UpdateDialog } from "@/features/updates/UpdateDialog";
 import { UpdateProvider } from "@/features/updates/UpdateProvider";
 import { TitleTooltips } from "@/components/ui/TitleTooltips";
 import { api } from "@/lib/api";
+import { embedded, passToHost } from "@/lib/embed";
 
 function MissingRepo() {
   const { activeRepo, statusError, refreshRepos, refreshStatus, setPage, notify } = useStore();
@@ -101,8 +102,11 @@ function Shell() {
       } else if (e.key === "F5" || (mod && e.key.toLowerCase() === "r")) {
         e.preventDefault();
         void refreshStatus();
-      } else if (mod && ["p", "s", "u", "f", "g"].includes(e.key.toLowerCase()) && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
-        e.preventDefault(); // print, save page, view source, find…
+      } else if (!embedded && mod && ["p", "s", "u", "f", "g"].includes(e.key.toLowerCase()) && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+        // print, save page, view source, find… Inside another app they are left to it.
+        e.preventDefault();
+      } else if (embedded) {
+        passToHost(e);
       }
     };
     const onContext = (e: MouseEvent) => {

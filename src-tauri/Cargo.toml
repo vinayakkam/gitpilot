@@ -11,6 +11,17 @@ rust-version = "1.80"
 name = "gitpilot_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[[bin]]
+name = "gitpilot"
+path = "src/main.rs"
+required-features = ["app"]
+
+[features]
+default = ["app"]
+# The GitPilot program. Without it the crate is only GitPilot as a plugin for another Tauri app,
+# which doesn't need GitPilot's built page beside it (see src/embed.rs).
+app = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

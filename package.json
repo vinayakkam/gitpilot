@@ -7,6 +7,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "build:remote": "vite build --config vite.remote.config.ts",
+    "build:embed": "vite build --base ./ --outDir dist-embed --emptyOutDir",
     "dev": "vite",
     "dev:remote": "vite --config vite.remote.config.ts",
     "lint": "eslint src remote/src",
