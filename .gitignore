@@ -14,3 +14,6 @@ dist-remote
 # ts-rs writes here when cargo runs from the repo root instead of src-tauri; the real
 # bindings are src/bindings (TS_RS_EXPORT_DIR in src-tauri/.cargo/config.toml).
 src-tauri/bindings/
+
+# GitPilot built for another app (npm run build:embed), which copies it into its own build
+dist-embed

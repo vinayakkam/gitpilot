@@ -1,5 +1,7 @@
 // Typed wrappers around every Tauri command. Components never call invoke() directly.
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel } from "@tauri-apps/api/core";
+import { embedded } from "./embed";
+import { invoke } from "./ipc";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isMainWindow } from "./windows";
 import type { AiProviderKind } from "@/bindings/AiProviderKind";
@@ -134,7 +136,8 @@ export const api = {
   repoRelocate: (id: number, path: string) => invoke<RepoRecord>("repo_relocate", { id, path }),
   repoRename: (id: number, name: string) => invoke<RepoRecord>("repo_rename", { id, name }),
   /** Only the main window's choice is reopened at the next start. */
-  repoOpen: (id: number) => invoke<RepoRecord>("repo_open", { id, remember: isMainWindow() }),
+  // Inside another app, opening a repository there isn't what the program reopens next time.
+  repoOpen: (id: number) => invoke<RepoRecord>("repo_open", { id, remember: isMainWindow() && !embedded }),
   /** Opens a repository in its own window, or focuses that window. */
   windowOpenRepo: (id: number) => invoke<void>("window_open_repo", { id }),
   /** Settings saved in any window. */

@@ -28,6 +28,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { useRepoActions } from "@/features/onboarding/RepoActions";
 import { UpdateNotice } from "@/features/updates/UpdateNotice";
 import { modKey } from "@/lib/platform";
+import { embedded } from "@/lib/embed";
 import { useStore, type Section } from "@/store/AppStore";
 
 /** Sidebar order; `key` is the Ctrl/Cmd+number shortcut (unchanged since 0.4). */
@@ -278,13 +279,16 @@ export function Sidebar() {
           active={page === "repositories"}
           onClick={() => setPage("repositories")}
         />
-        <NavItem
-          icon={<MonitorSmartphone size={16} />}
-          label="Computers"
-          collapsed={collapsed}
-          active={page === "computers"}
-          onClick={() => setPage("computers")}
-        />
+        {/* Other computers are reached through remote control, which stays with the program. */}
+        {!embedded && (
+          <NavItem
+            icon={<MonitorSmartphone size={16} />}
+            label="Computers"
+            collapsed={collapsed}
+            active={page === "computers"}
+            onClick={() => setPage("computers")}
+          />
+        )}
         <NavItem
           burner="nav-settings"
           icon={<SettingsIcon size={16} />}

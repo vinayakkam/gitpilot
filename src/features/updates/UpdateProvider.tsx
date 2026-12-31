@@ -6,6 +6,7 @@ import type { AppError } from "@/bindings/AppError";
 import type { UpdateSupport } from "@/bindings/UpdateSupport";
 import { api } from "@/lib/api";
 import { isAppError } from "@/lib/errors";
+import { embedded } from "@/lib/embed";
 import { isMainWindow } from "@/lib/windows";
 import { useStore } from "@/store/AppStore";
 
@@ -63,6 +64,8 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const startupDone = useRef(false);
 
   useEffect(() => {
+    // Inside another app, that app is what gets updated, and GitPilot with it.
+    if (embedded) return;
     api.updateSupport().then(setSupport, () => setSupport(null));
   }, []);
 

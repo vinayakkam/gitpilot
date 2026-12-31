@@ -64,6 +64,7 @@ pub async fn remote_poll_now(app: AppHandle, state: State<'_, AppState>) -> AppR
 }
 
 /// Starts the listening loop at startup when the user already had it on.
+#[cfg_attr(not(feature = "app"), allow(dead_code))] // the plugin (embed.rs) leaves it to the program
 pub fn start_if_enabled(app: &AppHandle) {
     if let Some(state) = app.try_state::<AppState>() {
         if state.settings().remote.enabled {
